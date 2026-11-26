@@ -1636,6 +1636,7 @@ async function eveningSummary() {
 }
 cron.schedule('30 21 * * 0-4', eveningSummary, { timezone: 'Asia/Jerusalem' })
 // 22.11.26 (אביאל בחר בסקר): צעדים בערב, מתאמן חדש שלא נכנס, בדיקות דם (כל 4 ימים), תמונות שלא הועלו — טיוטות בתור הרגיל
+cron.schedule('15 8 * * 0-5', async () => { if (!config.owner || !clientReady) return; try { const t = await care.morningBrief(); if (t) await client.sendMessage(config.owner, toWhatsApp(t)) } catch (e) { console.error('[morning-brief]', e.message) } }, { timezone: 'Asia/Jerusalem' }) // 26.11.26: סיכום בוקר מתאמנים, 2–3 שורות
 cron.schedule('0 20 * * 0-4', careRun('stepsPush', 'steps'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('45 9 * * 0-5', careRun('lifeEvents', 'ev'), { timezone: 'Asia/Jerusalem' }) // 23.11.26: אירועים בחיים של מתאמנים (brain/events.json)
 cron.schedule('0 11 * * 0-5', careRun('notOpened', 'open'), { timezone: 'Asia/Jerusalem' })

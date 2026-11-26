@@ -249,4 +249,34 @@ async function roundAll({ max = 12 } = {}) {
   return made
 }
 
-module.exports = { roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }
+// ===== 26.11.26 (אביאל בחר: "סיכום בוקר כללי על כל המתאמנים, 2 שורות, נוח לקרוא" + תשלומים וחידושים + מי נעלם) =====
+// רק לאביאל. שורה 1: השבוע + פגישות היום. שורה 2: מי נעלם. שורה 3 (אם יש): תשלומים/חידושים ב-3 הימים הקרובים.
+// תשלומים פנימיים: brain/payments.json [{name, date, amount, note}] — לא נשלחים למתאמן לעולם
+const PAY = path.join(__dirname, 'brain', 'payments.json')
+async function morningBrief() {
+  const today = D.today(), ddmm = (d) => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
+  const list = (await D.coachApi('dashboardList')) || {}, act = await people(), L = {}; (list.clients || []).forEach((x) => { L[x.name] = x })
+  let trained = 0, weighed = 0; const gone = [], meets = [], pays = []
+  for (const c of act) {
+    const x = L[c.name] || c, fn = first(c.name)
+    const [wf, card] = await Promise.all([D.coachApi('dashboardWeekFacts', [c.name]).catch(() => null), D.coachApi('dashboardClientCard', [c.name]).catch(() => null)])
+    if (wf && wf.trains) trained++; if (wf && wf.weighs) weighed++
+    const sp = ((card && card.spark) || []).slice(-1)[0], lastW = sp && sp.d ? `${today.slice(0, 4)}-${sp.d.split('/')[1].padStart(2, '0')}-${sp.d.split('/')[0].padStart(2, '0')}` : null
+    const noW = lastW ? days(lastW, today) : null, seen = x.seen && x.seen.d, noApp = seen ? days(seen, today) : null
+    if (!seen && c.start && days(c.start, today) >= 3) gone.push(`${fn} (לא נכנס/ה לאפליקציה)`)
+    else if (noApp != null && noApp >= 4) gone.push(`${fn} (${noApp} ימים בלי אפליקציה)`)
+    else if (noW != null && noW >= 3 && noW < 60) gone.push(`${fn} (${noW} ימים בלי שקילה)`)
+    if (x.nextMeeting === today) meets.push(fn + (x.meetingTime ? ' ' + x.meetingTime : ''))
+    const m = card && card.monthly; if (m && m.on && m.due) { const dd = days(today, String(m.due).slice(0, 10)); if (dd >= 0 && dd <= 3) pays.push(`${fn} ${m.price ? m.price + ' ₪ ' : ''}${dd ? 'ב־' + ddmm(String(m.due).slice(0, 10)) : 'היום'}`) }
+    if (x.daysLeft !== '' && x.daysLeft != null && +x.daysLeft >= 0 && +x.daysLeft <= 3) pays.push(`${fn}: הליווי נגמר ${+x.daysLeft ? 'בעוד ' + x.daysLeft + ' ימים' : 'היום'}`)
+  }
+  try { for (const p of JSON.parse(fs.readFileSync(PAY, 'utf8'))) { const dd = days(today, p.date); if (dd >= 0 && dd <= 3 && !pays.some((x) => x.startsWith(first(p.name) + ' '))) pays.push(`${first(p.name)} ${p.amount ? p.amount + ' ₪ ' : ''}${dd ? 'ב־' + ddmm(p.date) : 'היום'}`) } } catch {}
+  const dow = new Date(today + 'T12:00:00Z').getUTCDay(), dn = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][dow]
+  const l1 = dow === 0 ? `${act.length} מתאמנים פעילים. שבוע חדש מתחיל היום.` : `השבוע ${trained} מתוך ${act.length} רשמו אימון ו־${weighed} נשקלו.`
+  const lines = [`*בוקר מתאמנים · יום ${dn} ${ddmm(today)}*`, l1 + (meets.length ? ` היום פגישה עם ${meets.join(', ')}.` : ''),
+    gone.length ? `נעלמו: ${gone.join(', ')}.` : 'אף אחד לא נעלם.']
+  if (pays.length) lines.push(`תשלומים וחידושים: ${pays.join(', ')}.`)
+  return lines.join('\n')
+}
+
+module.exports = { morningBrief, roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }
