@@ -7,6 +7,7 @@ const path = require('path')
 const os = require('os')
 const { execFile } = require('child_process')
 const { askBrain, askBrainOnce, askBrainFull, resetSession, resetFullSession, isLimitError } = require('./brain')
+const stops = require('./stops') // 26.11.26: מתאמן שמפסיק/בחו"ל → עוצרים אוטומציות
 const { AsyncLocalStorage } = require('async_hooks')
 let LAST_SAY = { dest: '', at: 0 } // הודעות מסשנים אחרים של קלוד (say-inbox): כל השיחה באותה קבוצה
 let LAST_AUTO_CAT = { cat: '', at: 0 } // 23.11.26 (אביאל: "שולח בכפילות"): המשך של אותה שיחה אוטומטית (10 דק') נשאר באותה קבוצה, לא קופץ לפי נושא
@@ -732,6 +733,46 @@ async function crisisAlert(w) { let st = {}; try { st = JSON.parse(fs.readFileSy
 async function crisisScan() { if (!config.owner || !clientReady) return
   try { for (const w of await biz.waitingForReply(0, 1)) { const recent = await biz.recentMessages(w.chat_jid, 4).catch(() => String(w.content || '')); if (CRISIS_RE.test(String(w.content || '')) || CRISIS_RE.test(recent.split('\n').filter((l) => !l.startsWith('אביאל:')).join(' '))) await crisisAlert(w) } } catch (e) { console.error('[crisis-scan]', e.message) } }
 cron.schedule('*/2 * * * *', crisisScan, { timezone: 'Asia/Jerusalem' })
+// 26.11.26 (אביאל: "תהיה ער למה שהם מגיבים — אם משהו מפסיק תהליך, שנמחק אותו"): ראו stops.js
+let STOP_PEND = null // { name, msgId, at } — ההתראה האחרונה על מתאמן שמפסיק, לתשובה 1/2 בציטוט
+async function stopHandle(w, sc, streak) {
+  const nm = (await coachOps.findName(biz.nameOf(w)).catch(() => null)) || {}; const name = nm.name; if (!name) return { note: '', rules: '' }
+  const fn = name.split(' ')[0], quote = String(w.content || streak).replace(/^\[קולי\]\s*/, '').slice(0, 200)
+  if (sc.kind === 'blood_done' || sc.kind === 'photos_done') { care.closeTopic(name, sc.kind === 'blood_done' ? 'blood' : 'photos')
+    return { note: sc.kind === 'blood_done' ? 'כתב/ה שכבר שלח/ה בדיקות דם · עצרתי את התזכורות עליהן\n' : 'כתב/ה שכבר העלה/תה תמונות · עצרתי את התזכורות עליהן\n', rules: 'המתאמן/ת כתב/ה שכבר עשה/תה את זה. לא להזכיר שוב, רק לאשר ולהודות בקצרה. ' } }
+  stops.pause(name, { until: sc.until, kind: sc.kind, quote })
+  let dropped = 0; for (const d of drafts.pendingForPerson(w.chat_jid, w.phone)) if (!d.clientText) { drafts.remove(d.id); dropped++ }
+  const when = sc.until ? ` עד ${sc.until.slice(8, 10)}.${sc.until.slice(5, 7)}` : ''
+  if (sc.kind === 'pause') {
+    await client.sendMessage(config.owner, toWhatsApp(`*${name}: הפסקה זמנית*\n> ${quote}\n\nעצרתי את כל ההודעות האוטומטיות אליו/ה${when}${dropped ? ` ומחקתי ${dropped} טיוטות שחיכו לו/ה` : ''}. אחרי זה חוזר לבד.\nאם זו טעות, כתוב *להחזיר ${fn}*`)).catch(() => {})
+    return { note: `הפסקה זמנית${when} · ההודעות האוטומטיות עצורות\n`, rules: 'המתאמן/ת יוצא/ת להפסקה זמנית. תשובה קצרה וחמה: לאחל, וצעד אחד פשוט לתקופה (למשל צעדים/חלבון), בלי לחץ ובלי תפריט מלא. ' } }
+  const m = await client.sendMessage(config.owner, toWhatsApp(`*${name} כתב/ה שמפסיק/ה*\n> ${quote}\n\nעצרתי מיד את כל ההודעות האוטומטיות אליו/ה${dropped ? ` ומחקתי ${dropped} טיוטות שחיכו לו/ה` : ''}.\n*1* להעביר ל"הסתיים" בלוח\n*2* זו טעות, להחזיר את ההודעות\n(לענות בציטוט על ההודעה הזו, או לכתוב *הסתיים ${fn}* / *להחזיר ${fn}*)`)).catch(() => null)
+  STOP_PEND = { name, msgId: m && m.id && m.id._serialized, at: Date.now() }
+  return { note: 'כתב/ה שמפסיק/ה · ההודעות האוטומטיות עצורות\n', rules: 'המתאמן/ת כתב/ה שמפסיק/ה. תשובה קצרה ומכבדת בקול של אביאל: להודות, לשאול בעדינות שאלה אחת מה הסיבה או אם יש משהו שאפשר לשנות, ולהשאיר דלת פתוחה. בלי לחץ, בלי הנחות ובלי מבצעים. ' }
+}
+const STOP_CMD_RE = /^(הסתיים|להחזיר)\s+(\S+(?:\s\S+)?)$/
+// סינכרוני: האם זו פקודה על מתאמן שמפסיק (כדי לא לחטוף הודעות אחרות). "להחזיר X" רק אם X מושהה; "הסתיים X" — שם של 1–2 מילים
+function stopCmdMatch(msg, text) { const t = String(text || '').trim(), qid = msg.hasQuotedMsg && msg._data && msg._data.quotedStanzaID
+  if (STOP_PEND && qid && STOP_PEND.msgId && STOP_PEND.msgId.endsWith('_' + qid) && /^[12]$/.test(t)) return true
+  const m = t.match(STOP_CMD_RE); if (!m) return false
+  if (m[1] === 'להחזיר') return [...stops.list().map((x) => x.name), ...(STOP_PEND ? [STOP_PEND.name] : [])].some((n) => n === m[2] || n.split(' ')[0] === m[2])
+  return true }
+async function stopCommand(msg, text) {
+  const t = String(text || '').trim(), qid = msg.hasQuotedMsg && msg._data && msg._data.quotedStanzaID
+  let name = null, act = null
+  if (STOP_PEND && qid && STOP_PEND.msgId && STOP_PEND.msgId.endsWith('_' + qid) && /^[12]$/.test(t)) { name = STOP_PEND.name; act = t === '1' ? 'end' : 'back' }
+  else { const m = t.match(STOP_CMD_RE); if (!m) return false; act = m[1] === 'הסתיים' ? 'end' : 'back'
+    const q = m[2].trim(), all = [...stops.list().map((x) => x.name), ...(STOP_PEND ? [STOP_PEND.name] : [])]
+    name = all.find((n) => n === q || n.split(' ')[0] === q) || null
+    if (!name && act === 'end') { const nm = await coachOps.findName(q).catch(() => null); name = nm && nm.name }
+    if (!name) { await msg.reply(toWhatsApp(`לא מצאתי מתאמן בשם ${q}.`)).catch(() => {}); return true } }
+  const fn = name.split(' ')[0]
+  if (act === 'back') { stops.unpause(name); if (STOP_PEND && STOP_PEND.name === name) STOP_PEND = null; await msg.reply(toWhatsApp(`החזרתי. ${fn} שוב מקבל/ת את ההודעות הרגילות.`)).catch(() => {}); return true }
+  try { await coachApi('dashboardSetFields', [name, [['סטטוס', 'הסתיים']]]); stops.unpause(name); if (STOP_PEND && STOP_PEND.name === name) STOP_PEND = null
+    await msg.reply(toWhatsApp(`${fn} עבר/ה ל"הסתיים" בלוח. לא יקבל/ת יותר הודעות אוטומטיות. אם יחזור/תחזור, משנים בלוח חזרה ל"פעיל".`)).catch(() => {}) }
+  catch (e) { await msg.reply(toWhatsApp(`לא הצלחתי לשנות בלוח: ${String(e.message || e).slice(0, 100)}. ההודעות האוטומטיות אליו/ה עדיין עצורות.`)).catch(() => {}) }
+  return true
+}
 async function checkWaitingClients() {
   if (!config.owner || !clientReady || waitingBusy || !isActive(new Date()) || Date.now() < waitingPauseUntil) return
   waitingBusy = true
@@ -770,6 +811,7 @@ async function checkWaitingClients() {
       const resched = !leadHot && !allowedQ && RESCHED_RE.test(streak), rslots = resched ? await freeSlots({ days: 3 }).catch(() => []) : [] // 22.11.26 (אביאל: "זיהוי בקשה להזיז אימון")
       const distress = DISTRESS_RE.test(streak), pain = PAIN_RE.test(streak)
       if (CRISIS_RE.test(streak)) { await crisisAlert(w); continue } // בלי טיוטה רגילה להודעת משבר
+      let stopNote = '', stopRules = ''; if (stops.STOP_RE.test(streak)) { try { const sc = await stops.classify(streak, askBrainOnce); if (sc.kind !== 'none') ({ note: stopNote, rules: stopRules } = await stopHandle(w, sc, streak)) } catch (e) { console.error('[stops]', e.message) } }
       let progNote = ''; if (pain) { try { const nm = (await coachOps.findName(biz.nameOf(w))) || {}; const pi = nm.name ? await coachOps.programInfo(nm.name) : null; if (pi && !pi.hasNote) progNote = `\nהתוכנית באפליקציה${pi.date ? ' מ-' + pi.date : ''} בלי הערה על הכאב. אם צריך: "תוסיף ל${nm.name.split(' ')[0]} בתוכנית הערה: ..."` } catch (e) {} }
       let photoNote = ''
       // 22.11.26 (עידו שלח תמונה והטיוטה ענתה "לא מופיעה בתוכן"): כל תמונה טרייה מהמתאמן נכנסת לטיוטה, לא רק בשאלת "מותר?"
@@ -790,8 +832,8 @@ async function checkWaitingClients() {
         batchable: !leadHot && !allowedQ && !fileQ && !photoNote && !distress && !pain,
         allowTools: allowedQ || fileQ || !!photoNote, // תמונה = המוח צריך Read כדי לראות אותה
         situation: `מתאמן/ליד כתב לווטסאפ העסקי של אביאל ב-${ISR_TIME(w.timestamp)}.` + (allowedQ ? ' זו שאלה של "מותר לי?" / "אפשר לאכול?".' : '') + (photoNote && !allowedQ ? photoNote.replace('(מנה, כמות משוערת)', '(מה רואים בתמונה: צלחת, מסך, משקל, תוצאה — ולענות עליה עניינית, לא "התמונה לא מופיעה")') : ''),
-        headline: (leadHot ? `מתעניין: "${String(w.content || '').slice(0, 80)}" (לבדוק)` : distress ? '*נפילה / מצוקה* (לבדוק)' : resched ? `רוצה להזיז אימון${rslots.length ? ' · פנוי ביומן: ' + rslots.join(', ') : ''}:` : '') + progNote,
-        extraRules: (distress ? DISTRESS_RULES + ' ' : '') + (resched ? (rslots.length ? `המתאמן/ת מבקש/ת להזיז אימון. שעות פנויות ביומן של אביאל: ${rslots.join(' או ')}. נוסח 1: להציע בדיוק את שתי האפשרויות האלה ולשאול מה מתאים. נוסח 2: לשאול איזה יום ושעה נוחים לו/ה. לא להמציא שעות אחרות. ` : 'המתאמן/ת מבקש/ת להזיז אימון. לשאול איזה יום ושעה נוחים לו/ה, בלי להציע שעה ספציפית. ') : '') + (fileQ
+        headline: stopNote + (leadHot ? `מתעניין: "${String(w.content || '').slice(0, 80)}" (לבדוק)` : distress ? '*נפילה / מצוקה* (לבדוק)' : resched ? `רוצה להזיז אימון${rslots.length ? ' · פנוי ביומן: ' + rslots.join(', ') : ''}:` : '') + progNote,
+        extraRules: stopRules + (distress ? DISTRESS_RULES + ' ' : '') + (resched ? (rslots.length ? `המתאמן/ת מבקש/ת להזיז אימון. שעות פנויות ביומן של אביאל: ${rslots.join(' או ')}. נוסח 1: להציע בדיוק את שתי האפשרויות האלה ולשאול מה מתאים. נוסח 2: לשאול איזה יום ושעה נוחים לו/ה. לא להמציא שעות אחרות. ` : 'המתאמן/ת מבקש/ת להזיז אימון. לשאול איזה יום ושעה נוחים לו/ה, בלי להציע שעה ספציפית. ') : '') + (fileQ
           ? 'המתאמן מבקש קובץ (תפריט/תוכנית). למצוא אותו ב-Google Drive: חיפוש בתיקיית המתאמנים (folder id 1BgKSHeNMxfePdv0A7D-ZOLZqn3SZqV9g) או לפי השם הפרטי + "תפריט"/"תוכנית", לבחור את העדכני ביותר, ולבדוק עם get_file_permissions שיש גישה למי שיש לו קישור. ' +
             'אם יש גישה — לשים בטיוטה שורה קצרה + הקישור (webViewLink). אם אין גישה או לא נמצא — טיוטה קצרה "שולח לך עכשיו" ובשורה הראשונה (מה הוא רוצה) לציין לאביאל: "הקובץ לא משותף/לא נמצא: <קישור או שם>". עד 4 קריאות כלים, קריאה בלבד.'
           : leadHot
@@ -1292,7 +1334,7 @@ cron.schedule('10 9-21 * * *', () => bloodGate.remind(), { timezone: 'Asia/Jerus
 const progRefresh = require('./prog-refresh')({ client, config, coachApi, toWhatsApp, askBrainOnce, remember: (sent, entry) => bloodGate.rememberAny(sent, entry), stripEmoji: (t) => drafts.stripEmoji(t), ready: () => clientReady })
 cron.schedule('30 9 * * *', () => progRefresh.run(), { timezone: 'Asia/Jerusalem' })
 // ── שבועי (ראשון 10:00, 1.11.26 אביאל): מי קיבל את האפליקציה ומי נכנס, תקלות מהשבוע, ו-3-5 רעיונות לשיפור ──
-async function coachApi(fn, args) { const r = await fetch('https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec', { method: 'POST', body: JSON.stringify({ api: 'coach', k: 'c7dfe880cf024fc59fcc9a8a', fn, args: args || [] }) }); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'שגיאה'); return j.r }
+async function coachApi(fn, args) { const r = await fetch('https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec', { method: 'POST', body: JSON.stringify({ api: 'coach', k: 'c7dfe880cf024fc59fcc9a8a', fn, args: args || [] }) }); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'שגיאה'); return fn === 'dashboardList' ? stops.applyList(j.r) : j.r }
 async function weeklyAppIdeas() {
   if (!config.owner || !clientReady) return; markRan('appideas')
   try {
@@ -1566,9 +1608,10 @@ setInterval(() => coachCmd.names(), 36e5)
 const morningAgent = require('./morning-agent')
 // 22.11.26 (אביאל בחר בסקר): תזכורת תוספים, ציון דרך, בדיקה אחרי אימון — טיוטות בתור, רק עם נתונים אמיתיים
 const care = require('./care')
-care.init({ coachApi, dataOf: async (t) => { const r = await fetch(APP_EXEC + '?api=data&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null }, planOf: async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null },
+care.init({ askOnce: askBrainOnce, coachApi, dataOf: async (t) => { const r = await fetch(APP_EXEC + '?api=data&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null }, planOf: async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null },
   alertWithDraft, drafts, biz, today: () => ilDay(Date.now()), log: (...a) => console.error(...a) })
 const careRun = (fn, tag) => async () => { if (!config.owner || !clientReady || !(await biz.bridgeAlive())) return; try { const n = await care[fn](); if (n) console.log('[care]', tag, n) } catch (e) { console.error('[care]', tag, e.message) } }
+setInterval(() => { const f = path.join(ROOT, 'round-now.flag'); if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); careRun('roundAll', 'round')() } }, 60e3) // 26.11.26: סבב הודעות לפי בקשה (מקלוד קוד)
 cron.schedule('30 10 * * 0-5', careRun('suppRefill', 'supp'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('40 10 * * 0-5', careRun('milestones', 'mile'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('45 20 * * 0-5', careRun('afterWorkout', 'wk'), { timezone: 'Asia/Jerusalem' })
@@ -1991,6 +2034,8 @@ function onIncoming0(msg) {
       if (bloodGate.isMissingCmd(text)) { queue = queue.then(() => bloodGate.missing()).catch((e) => console.error('[blood-gate]', e)); return } }
     { const mq0 = msg.hasQuotedMsg && config.owner && cid === config.owner && mealRelay.qidByStanza(msg._data && msg._data.quotedStanzaID) // 18.11.26: "כן"/תיקון על הודעת ארוחה — לפני הטיוטות
       if (mq0) { queue = queue.then(() => mealRelay.fix(mq0, text)).catch((e) => { console.error('[meal-fix]', e); client.sendMessage(config.owner, toWhatsApp('התיקון לארוחה לא עבר: ' + String(e.message || e).slice(0, 120))).catch(() => {}) }); return } }
+    if (config.owner && cid === config.owner && /^סבב הודעות$/.test(String(text || '').trim())) { msg.reply(toWhatsApp('מכין. עובר על כל המתאמנים הפעילים, ומי שיש סיבה עניינית לכתוב לו נכנס לתור, אחד אחד.')).catch(() => {}); careRun('roundAll', 'round')(); return } // 26.11.26
+    if (config.owner && cid === config.owner && stopCmdMatch(msg, text)) { queue = queue.then(() => stopCommand(msg, text)).catch((e) => console.error('[stops-cmd]', e)); return } // 26.11.26
     // 23.11.26: תשובה במספרים להמלצות מניתוח תמונות (בציטוט, או כשזו ההודעה האחרונה שהוצגה)
     if (PHOTO_REC && Date.now() - PHOTO_REC.at < 12 * 3600e3 && /^\s*\d(?:[\s,ו]+\d)*\s*$/.test(text)) { const maxN = PHOTO_REC.recs.length + (PHOTO_REC.baOpt ? 1 : 0)
       const qid = msg.hasQuotedMsg && msg._data && msg._data.quotedStanzaID, quotedMine = qid && PHOTO_REC.msgId && PHOTO_REC.msgId.endsWith('_' + qid)

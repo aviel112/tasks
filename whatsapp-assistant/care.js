@@ -210,4 +210,43 @@ async function lifeEvents() {
   return made
 }
 
-module.exports = { lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }
+// 26.11.26: המתאמן כתב שכבר עשה (stops.js) → סוגרים את התזכורת הזו לגמרי
+function closeTopic(name, topic) { const st = load(); const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
+  if (topic === 'blood') { st.blood = st.blood || {}; st.blood[name] = { n: 99, last: today, closed: 'client' } }
+  if (topic === 'photos') { st.ph = st.ph || {}; st.ph[name] = { since: today, sent: today, closed: 'client' } }
+  save(st) }
+// ===== 26.11.26 (אביאל: "תכין לי הודעות לכל מי שצריך, שיראה ענייני"): סבב אחד על כל הפעילים.
+// לכל מתאמן: נתוני השבוע מהלוח → המוח מחליט אם יש סיבה עניינית להודעה (לא נכנס, לא נשקל, לא רשם, ניצחון אמיתי). רק אז טיוטה לתור.
+// מדלג על: מושהים (stops.js), משפחה/בדיקה, מי שיש לו טיוטה פתוחה, מי שדיברתם איתו היום, ומי שקיבל טיוטת סבב ב-3 הימים האחרונים
+async function roundAll({ max = 12 } = {}) {
+  const st = load(); st.round = st.round || {}; const today = D.today(); let made = 0
+  const list = (await D.coachApi('dashboardList')) || {}, L = {}; (list.clients || []).forEach((x) => { L[x.name] = x })
+  const modes = (await D.coachApi('dashboardTrackModes').catch(() => null)) || {} // תפריט = לא רושמים אוכל, אז לא מציקים על רישום
+  if (!D.askOnce) D.askOnce = null
+  for (const c of await people()) {
+    if (made >= max) break
+    if (st.round[c.name] && days(st.round[c.name], today) < 3) continue
+    const who = await whoOf(c); if (busyWith(who) || await talkedToday(c, who, today)) continue
+    const x = L[c.name] || c, wf = await D.coachApi('dashboardWeekFacts', [c.name]).catch(() => null), seen = x.seen && x.seen.d
+    const facts = [`ימים בליווי: ${c.start ? days(c.start, today) : '?'}`, `מטרה: ${x.goal || '?'}`, `פתח/ה את האפליקציה לאחרונה: ${seen ? seen + ` (לפני ${days(seen, today)} ימים)` : 'אף פעם'}`,
+      wf ? `השבוע (מיום ראשון): ${wf.weighs} שקילות, ${wf.trains} אימונים שנרשמו באפליקציה` + (modes[c.name] && modes[c.name] !== 'תפריט' ? `, ${wf.food} ימים עם רישום אוכל` : ' (עובד/ת לפי תפריט קבוע, לא רושם/ת אוכל — לא נושא)') + (wf.steps != null ? `, ממוצע צעדים ${wf.steps}` : '') + (wf.diff != null ? `, שינוי בממוצע השבועי ${wf.diff} ק"ג` : '') + (wf.avg ? `, ממוצע משקל ${wf.avg}` : '') + ((wf.up || []).length ? `, עלה/תה במשקל בתרגילים: ${wf.up.join(', ')}` : '') : 'אין נתוני שבוע',
+      x.nextMeeting ? `פגישה הבאה: ${x.nextMeeting}` : ''].filter(Boolean).join('\n')
+    // 26.11.26: ההחלטה בקוד ולא במוח — המוח נתן תשובות שונות על אותם נתונים. סדר עדיפות: לא נכנס → אין אימונים → אין שקילות → ניצחון
+    const dow = new Date(today + 'T12:00:00Z').getUTCDay(), sinceSeen = seen ? days(seen, today) : 99
+    let dec = null
+    if (sinceSeen >= 4) dec = { topic: 'לחזור לאפליקציה', why: seen ? `לא נכנס/ה לאפליקציה ${sinceSeen} ימים` : 'עוד לא נכנס/ה לאפליקציה' }
+    else if (wf && dow >= 3 && !wf.trains) dec = { topic: 'אימונים השבוע', why: 'אין אף אימון רשום השבוע' }
+    else if (wf && dow >= 3 && (wf.weighs || 0) <= 1) dec = { topic: 'שקילות בבוקר', why: `${wf.weighs || 0} שקילות השבוע` }
+    else if (wf && ((wf.diff != null && wf.diff <= -0.3 && /ירידה|חיטוב/.test(x.goal || '')) || (wf.up || []).length >= 2)) dec = { topic: 'לחזק התקדמות', why: wf.diff != null && wf.diff <= -0.3 ? `ירידה של ${-wf.diff} ק"ג בממוצע השבועי` : `עלה/תה במשקל ב-${wf.up.length} תרגילים` }
+    if (dec) dec.need = true
+    st.round[c.name] = today; save(st)
+    if (!dec || !dec.need || !dec.topic) continue
+    const id = await D.alertWithDraft({ title: 'סבב', who, headline: String(dec.why || dec.topic).slice(0, 100),
+      situation: `סבב בדיקה של אביאל על כל המתאמנים. הנתונים של ${first(c.name)}:\n${facts}\nהנושא שנבחר: ${dec.topic}.`,
+      extraRules: `הודעה עניינית וקצרה (2–3 שורות) בקול של אביאל, על נושא אחד בלבד: ${dec.topic}. נתון אמיתי אחד מהנתונים למעלה, צעד אחד פשוט, ושאלה אחת בסוף. בלי תשלומים, בלי פגישות, בלי נזיפה, בלי להמציא מספרים.`, hold: true, noQuote: true }).catch((e) => { D.log('[care-round] ' + e.message); return null })
+    if (id) made++
+  }
+  return made
+}
+
+module.exports = { roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }

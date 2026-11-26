@@ -545,7 +545,7 @@ async function coachApi(fn, args = []) {
   const { coachAlerts } = JSON.parse(fs.readFileSync(path.join(__dirname, 'brain', 'secrets.local.json'), 'utf8'))
   const r = await fetch(coachAlerts.api, { method: 'POST', redirect: 'follow', body: JSON.stringify({ api: 'coach', k: coachAlerts.coachKey, fn, args }), signal: AbortSignal.timeout(60000) }).then((x) => x.json())
   if (!r.ok) throw new Error(r.error || fn)
-  return r.r
+  return fn === 'dashboardList' ? require('./stops').applyList(r.r) : r.r // 26.11.26: מושהים לא מקבלים בוטים
 }
 const JUMP_TEXT = (n, kg, avg, up) => up
   ? `${n}, ראיתי את השקילה של היום. ${kg} מול ממוצע של ${avg} בשבוע, וזה לגמרי בסדר. קפיצה של יום זה מים, מלח ופחמימות, לא שומן. ממשיכים כרגיל לפי התפריט, בלי להוריד אוכל ובלי לפצות. מה שאני מסתכל עליו זה הממוצע השבועי.`
