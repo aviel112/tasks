@@ -106,7 +106,8 @@ async function afterWorkout() {
 
 // ===== 22.11.26 (אביאל בחר בסקר): ארבע "דחיפות" — צעדים בערב, מתאמן חדש שלא נכנס, בדיקות דם, תמונות שלא הועלו =====
 const talkedToday = async (c, who, today) => D.drafts.sentFor({ name: c.name, phone: who.phone, chat_jid: who.chat_jid }).some((x) => String(x.at).slice(0, 10) === today) ||
-  !!(await D.biz.inboundSince(who.chat_jid, today + 'T00:00:00+02:00').catch(() => [1])).length
+  !!(await D.biz.inboundSince(who.chat_jid, today + 'T00:00:00+02:00').catch(() => [1])).length ||
+  !!(D.biz.repliesSince && await D.biz.repliesSince(who.chat_jid, new Date(Date.now() - 24 * 3600e3).toISOString()).catch(() => '')) // 26.11.26: אביאל כתב לו/ה ב-24 השעות האחרונות = דיברתם
 const weekKey = (d) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t.toISOString().slice(0, 10) } // ראשון של השבוע
 
 // 1) צעדים בערב (20:00): רק מי שיש לו יעד, רשם היום צעדים (אחרת לא יודעים) ורחוק ממנו ב-25%+. עד פעמיים בשבוע

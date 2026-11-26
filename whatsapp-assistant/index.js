@@ -733,6 +733,49 @@ async function crisisAlert(w) { let st = {}; try { st = JSON.parse(fs.readFileSy
 async function crisisScan() { if (!config.owner || !clientReady) return
   try { for (const w of await biz.waitingForReply(0, 1)) { const recent = await biz.recentMessages(w.chat_jid, 4).catch(() => String(w.content || '')); if (CRISIS_RE.test(String(w.content || '')) || CRISIS_RE.test(recent.split('\n').filter((l) => !l.startsWith('אביאל:')).join(' '))) await crisisAlert(w) } } catch (e) { console.error('[crisis-scan]', e.message) } }
 cron.schedule('*/2 * * * *', crisisScan, { timezone: 'Asia/Jerusalem' })
+// ── 26.11.26 (אביאל: "כל פעם שמקבלים תמונה של ביט — תעדכן ששולם, תדע לבד של מי זה"): סורק תמונות חדשות מהמתאמנים,
+// אישור תשלום (ביט/פייבוקס/העברה) → נרשם בלוח: תשלום חודשי / הארכה בחודשים לפי המחיר / תשלום חלקי. לא ברור → שואל. למתאמן לא נשלח כלום
+const PAY_SEEN = path.join(ROOT, 'pay-seen.json')
+const pnum = (raw) => { let d = String(raw || '').replace(/\D/g, ''); if (d.startsWith('972')) return d; if (d.startsWith('0')) d = d.slice(1); return /^5\d{8}$/.test(d) ? '972' + d : '' }
+let payBusy = false
+async function payScan() {
+  if (!config.owner || !clientReady || payBusy) return; payBusy = true
+  try {
+    let seen = {}; try { seen = JSON.parse(fs.readFileSync(PAY_SEEN, 'utf8')) } catch {}
+    const [list, tags] = await Promise.all([coachApi('dashboardList'), coachApi('dashboardTagsAll').catch(() => ({}))])
+    for (const c of ((list && list.clients) || []).filter((c) => /פעיל|מושהה|ממתין/.test(c.status || '') && pnum(c.phone) && !(tags[c.name] || []).some((t) => t === 'משפחה' || t === 'בדיקה'))) {
+      const ph = pnum(c.phone), jids = [...new Set([await biz.chatForPhone(ph).catch(() => null), ph + '@s.whatsapp.net'].filter(Boolean))]
+      for (const jid of jids) for (const im of await biz.recentImages(jid, 40).catch(() => [])) {
+        if (seen[im.id]) continue; seen[im.id] = Date.now(); fs.writeFileSync(PAY_SEEN, JSON.stringify(seen))
+        const src = await biz.downloadMedia(im.id, im.chat_jid).catch(() => null); if (!src) continue
+        const dst = path.join(ROOT, 'photos', `pay-${Date.now()}${path.extname(src) || '.jpg'}`)
+        try { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst) } catch { continue }
+        let j = null
+        try { const raw = String(await askBrainOnce(`פתחי את התמונה עם Read: ${dst}\nהאם זה צילום מסך של העברת כסף (ביט, פייבוקס, העברה בנקאית, אפליקציית בנק)? החזירי JSON בלבד: {"pay":true|false,"amount":מספר או 0,"app":"ביט|פייבוקס|העברה|אחר"}. תמונת אוכל, משקל, גוף, תוצאות בדיקה או כל מסך אחר = {"pay":false}.`, 'haiku', { tools: true, label: 'pay-scan' }))
+          const m = raw.match(/\{[\s\S]*?\}/); j = m ? JSON.parse(m[0]) : null } catch (e) { console.error('[pay-scan]', e.message) }
+        fs.rmSync(dst, { force: true })
+        if (j && j.pay) await payRecord(c, Math.round(+j.amount || 0), String(j.app || '').slice(0, 12)).catch((e) => console.error('[pay-rec]', e.message))
+      }
+    }
+    for (const k of Object.keys(seen)) if (Date.now() - seen[k] > 14 * 864e5) delete seen[k]
+    fs.writeFileSync(PAY_SEEN, JSON.stringify(seen))
+  } catch (e) { console.error('[pay-scan]', e.message) } finally { payBusy = false }
+}
+async function payRecord(c, amount, app) {
+  const fn = c.name.split(' ')[0], head = `*${c.name} שלח/ה אישור תשלום${amount ? ': ' + amount + ' ₪' : ''}${app && app !== 'אחר' ? ' ב' + app : ''}*`
+  const card = await coachApi('dashboardClientCard', [c.name]).catch(() => null), mo = card && card.monthly
+  let done = ''
+  if (mo && mo.on) { const r = await coachApi('dashboardMonthlyPaid', [c.name]); done = `רשמתי בלוח את התשלום החודשי. התשלום הבא: ${String((r && r.due) || '').slice(8, 10)}.${String((r && r.due) || '').slice(5, 7)}.` }
+  else if (amount && +c.price && amount % +c.price === 0 && amount / +c.price <= 6 && (c.daysLeft == null || c.daysLeft === '' || +c.daysLeft <= 14)) {
+    const months = amount / +c.price, today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
+    const r = await coachApi('dashboardRenewExtend', [c.name, { payDate: today, months: String(months), price: String(c.price), paid: String(amount) }])
+    done = `רשמתי בלוח: ${months === 1 ? 'חודש נוסף' : months + ' חודשים נוספים'} (${c.price} ₪ לחודש)${r && r.end ? ', הליווי עכשיו עד ' + r.end : ''}.` }
+  else if (amount && +c.balance > 0 && amount <= +c.balance) { await coachApi('dashboardAddPayment', [c.name, amount]); done = `רשמתי בלוח תשלום של ${amount} ₪. נשאר לשלם ${+c.balance - amount} ₪.` }
+  if (done) { await client.sendMessage(config.owner, toWhatsApp(`${head}\n${done}\nאם רשמתי לא נכון, תכתוב לי בצ'אט הפרטי מה לתקן.`)).catch(() => {}); return }
+  await client.sendMessage(config.owner, toWhatsApp(`${head}\nלא רשמתי בלוח כי לא ברור לי על מה זה${c.price ? ` (המחיר שלו/ה בלוח ${c.price} ₪ לחודש)` : ''}. תכתוב לי בצ'אט הפרטי, למשל: "${fn} שילם על 26.11 עד 26.12".`)).catch(() => {})
+}
+cron.schedule('*/5 8-23 * * *', payScan, { timezone: 'Asia/Jerusalem' })
+
 // 26.11.26 (אביאל: "תהיה ער למה שהם מגיבים — אם משהו מפסיק תהליך, שנמחק אותו"): ראו stops.js
 let STOP_PEND = null // { name, msgId, at } — ההתראה האחרונה על מתאמן שמפסיק, לתשובה 1/2 בציטוט
 async function stopHandle(w, sc, streak) {
@@ -1069,8 +1112,10 @@ async function draftQueueTick0() {
         const sentRecently = drafts.recentSent(200).some((x) => ilDay(Date.parse(x.at)) === today && (x.chat_jid === d.chat_jid || (pn && String(x.jid || '').replace(/\D/g, '').slice(-9) === pn)))
         const last = sentRecently ? null : await biz.lastMessage(d.chat_jid).catch(() => null)
         const wroteRecently = last && last.is_from_me && ilDay(Date.parse(String(last.timestamp).replace(' ', 'T'))) === today && !d.clientText
-        if (!d.clientText && (sentRecently || wroteRecently)) { /* תשובה ללקוח שכתב — לא נוגעים */
-          if (!it.postponed) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0); drafts.touch && drafts.touch(it.id); later.push({ ...it, postponed: true, notBefore: t.getTime() }); console.log('[dq] postponed to tomorrow:', d.name, it.id); continue } // פעם אחת למחר בבוקר, לא נמחק
+        /* 26.11.26 (אביאל: "העוזרת שולחת לי הודעות שכבר דיברתי עם האנשים"): כתבת לו/ה מאז שהטיוטה נוצרה → נמחקת. כתבת היום → נמחקת (לא נדחית למחר) */
+        const talkedSince = !d.clientText && !sentRecently && !wroteRecently && d.at && typeof biz.repliesSince === 'function' && !!(await biz.repliesSince(d.chat_jid, d.at).catch(() => ''))
+        if (!d.clientText && (sentRecently || wroteRecently || talkedSince)) { /* תשובה ללקוח שכתב — לא נוגעים */
+          if (sentRecently && !it.postponed) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0); drafts.touch && drafts.touch(it.id); later.push({ ...it, postponed: true, notBefore: t.getTime() }); console.log('[dq] postponed to tomorrow:', d.name, it.id); continue } // טיוטה שנייה מהעוזרת באותו יום → למחר. דיברת איתו בעצמך → נמחקת
           drafts.remove(it.id); q.total = Math.max(0, q.total - 1); console.log('[dq] dropped (already messaged):', d.name, it.id); continue } }
       if (!it.again) q.shown++
       const left = q.items.filter((x) => drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore)).length
