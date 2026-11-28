@@ -1381,12 +1381,14 @@ const progRefresh = require('./prog-refresh')({ client, config, coachApi, toWhat
 cron.schedule('30 9 * * *', () => progRefresh.run(), { timezone: 'Asia/Jerusalem' })
 // ── שבועי (ראשון 10:00, 1.11.26 אביאל): מי קיבל את האפליקציה ומי נכנס, תקלות מהשבוע, ו-3-5 רעיונות לשיפור ──
 async function coachApi(fn, args) { const r = await fetch('https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec', { method: 'POST', body: JSON.stringify({ api: 'coach', k: 'c7dfe880cf024fc59fcc9a8a', fn, args: args || [] }) }); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'שגיאה'); return fn === 'dashboardList' ? stops.applyList(j.r) : j.r }
+// 29.11.26 (אביאל, C03): ליד כל שם בשורת "בלי התראות" — למה (pushWhy מ-dashboardAppRollout)
+const PUSH_WHY_S = { wa: 'נפתח מוואטסאפ', ig: 'נפתח מאינסטגרם', noinst: 'לא מותקן', oldios: 'אייפון ישן', nosup: 'דפדפן לא תומך', denied: 'חסום', dead: 'המנוי נפל', ask: 'לא הופעל', unknown: 'לא ידוע' }
 async function weeklyAppIdeas() {
   if (!config.owner || !clientReady) return; markRan('appideas')
   try {
     const TG = (await coachApi('dashboardTagsAll').catch(() => ({}))) || {}, R = ((await coachApi('dashboardAppRollout').catch(() => [])) || []).filter((x) => !(TG[x.name] || []).includes('בלי אפליקציה')) // 22.11.26: מי שלא באפליקציה לא נספר, E = ((await coachApi('dashboardAppErrors').catch(() => [])) || []).filter((x) => Date.now() - Date.parse(x.at) < 7 * 864e5)
     const first = (n) => String(n).split(' ')[0], inW = R.filter((x) => x.days != null && x.days <= 7), never = R.filter((x) => !x.seen), quiet = R.filter((x) => x.days != null && x.days > 7), noPush = R.filter((x) => x.seen && !x.push)
-    const status = '*האפליקציה השבוע*' /* 22.11.26: מי נכנס ומתי — עבר לדוח "מי משתמש במה" בסוף סבב הסיכומים */ + (noPush.length ? '\nבלי התראות: ' + noPush.map((x) => first(x.name)).join(', ') : '') + '\nתקלות: ' + (E.length ? E.length : 'אין')
+    const status = '*האפליקציה השבוע*' /* 22.11.26: מי נכנס ומתי — עבר לדוח "מי משתמש במה" בסוף סבב הסיכומים */ + (noPush.length ? '\nבלי התראות: ' + noPush.map((x) => first(x.name) + (PUSH_WHY_S[x.pushWhy] ? ' (' + PUSH_WHY_S[x.pushWhy] + ')' : '')).join(', ') : '') + '\nתקלות: ' + (E.length ? E.length : 'אין')
     const ideas = await askBrainOnce('אתה היועץ של אביאל, מאמן כושר ותזונה בליווי אישי, ושל אפליקציית המתאמנים שלו (שקילה, יומן אוכל עם ברקוד/הקלטה/רשימה, תפריט, תוכנית אימון בתרגיל אחד במסך, פעילות נוספת לצעדים, "מותר לי?" שמחשב החלפה מהתפריט, סרטוני טכניקה עם ניתוח, סיכום ערב, תזכורות אוטומטיות למי שלא נשקל או לא רשם). זה מצב השבוע:\n' + status + '\n\nכתוב בדיוק 3 רעיונות לשבוע הקרוב (שיפור באפליקציה, אוטומציה, או למי לפנות). כל רעיון עד 10 מילים, ממוספר. עברית פשוטה, בלי אימוג׳י, בלי מקפים ארוכים, בלי הקדמה.', 'sonnet', { label: 'app-ideas' }).catch(() => '')
     await client.sendMessage(config.owner, toWhatsApp(drafts.stripEmoji(status + (ideas ? '\n\n*רעיונות לשבוע*\n' + String(ideas).trim() : '') + '').trim())).catch(() => {})
   } catch (e) { console.error('weeklyAppIdeas', e.message) }

@@ -4953,6 +4953,42 @@ window.__hxAfter=function(sec){ var hx=document.getElementById('hx'); if(!hx||!D
   if(typeof fdcPrefetch==='function'){ var _fdZ=fdcPrefetch; fdcPrefetch=function(){ if(!(P&&P.mode==='ערכים')) return; return _fdZ.apply(this,arguments); }; }
   setTimeout(function(){ try{ if(!(P&&P.mode==='ערכים')) return; var idle=window.requestIdleCallback||function(f){ return setTimeout(f,200); }; idle(function(){ try{ loadMoh(); }catch(e){} },{timeout:4000}); window.loadZX().catch(function(){}); }catch(e){} },8000); /* מתאמני יומן: מוכן גם בלי קליטה */
 })();
+
+/* ===== 29.11.26 (אביאל, C03): מפת התראות. בפתיחה (אחרי BOOTP) ובחזרה לאפליקציה מחשבים את מצב ההתראות במכשיר
+   (הרשאה, מסך הבית, PushManager, מנוי קיים עם 3 שנ' לכל היותר, גרסת iOS, דפדפן מתוך וואטסאפ/אינסטגרם) ושולחים לשרת (pushstate)
+   רק כשהמצב השתנה או שעברו 24 שעות (aviel_pst). בלי לבקש הרשאה, בלי להירשם, בלי תור ובלי שום שינוי במסך. כל שגיאה נבלעת ===== */
+(function(){ var DAY=864e5, busy=false;
+  function dev(){ var d=''; try{ d=localStorage.getItem('aviel_dev')||''; if(!/^[a-z0-9]{6,12}$/.test(d)){ d=Math.random().toString(36).slice(2,10); localStorage.setItem('aviel_dev',d); } }catch(e){ d='x'; } return d; }
+  function base(){ var u=navigator.userAgent||'', m=u.match(/(?:iPhone|iPad|iPod)[^)]*? OS (\d+)_/), perm='na', on=0;
+    try{ if('Notification' in window) perm=String(Notification.permission||'na'); }catch(e){}
+    try{ on=localStorage.getItem('aviel_push')==='1'?1:0; }catch(e){}
+    return { perm:perm, sa:(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true?1:0, pm:'PushManager' in window?1:0, on:on,
+      ios:m?+m[1]:(/iphone|ipad|ipod/i.test(u)?99:0) /* 99 = אייפון בלי גרסה מזוהה */, inapp:/WhatsApp/i.test(u)?'wa':/Instagram|FBAN|FBAV/i.test(u)?'ig':'' }; }
+  function state(){ var s=base();
+    if(!s.pm||!('serviceWorker' in navigator)){ s.sub=0; return Promise.resolve(s); }
+    var to=new Promise(function(r){ setTimeout(function(){ r(-1); },3000); });
+    return Promise.race([navigator.serviceWorker.ready.then(function(reg){ return reg.pushManager.getSubscription(); }).then(function(x){ return x?1:0; }),to])
+      .then(function(v){ s.sub=v; return s; },function(){ s.sub=-1; return s; }); }
+  function run(){ if(busy||typeof T==='undefined'||!T||typeof api0!=='function') return; if(typeof LOCKED!=='undefined'&&LOCKED) return; busy=true;
+    state().then(function(s){ var h=JSON.stringify(s), o=ls('aviel_pst',null)||{};
+      if(o.h===h&&Date.now()-(+o.at||0)<DAY) return;
+      return api0('pushstate',Object.assign({dev:dev()},s)).then(function(){ lsSet('aviel_pst',{h:h,at:Date.now()}); },
+        function(e){ if(!/אין חיבור/.test(String(e&&e.message||''))) lsSet('aviel_pst',{h:h,at:Date.now()}); }); /* השרת ענה (גם בשגיאה) — לא שולחים שוב באותו יום */
+    }).catch(function(){}).then(function(){ busy=false; }); }
+  window.__pushStateRun=run;
+  try{ var bp=window.BOOTP; if(bp&&bp.then) bp.then(function(){ setTimeout(run,1200); },function(){}); else setTimeout(run,4000); }catch(e){}
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') setTimeout(run,800); });
+})();
+
+/* ===== 29.11.26 (אביאל, P20): אביאל רואה בלוח אם ההודעה שלו נקראה. "קראתי" או השמעה ראשונה של ההקלטה, פעם אחת לכל הודעה (INBOX.at),
+   שולחים inboxseen לשרת. מאזין אחד על המסמך (בשלב הלכידה, לפני ה-onclick של כל השכבות), אז אין חשש לחיבור כפול כשהבית נבנה מחדש.
+   בלי תור, בלי שינוי במסך. שליחה שנכשלה בלי חיבור — ניסיון אחד נוסף בחזרה לאפליקציה ===== */
+(function(){
+  function send(at){ return api0('inboxseen',{at:at}).then(function(){ lsSet('aviel_inbox_rrp',''); },function(e){ if(/אין חיבור/.test(String(e&&e.message||''))) lsSet('aviel_inbox_rrp',at); else lsSet('aviel_inbox_rrp',''); }); }
+  function mark(){ try{ if(typeof INBOX==='undefined'||!INBOX||!INBOX.at||typeof api0!=='function') return; var at=String(INBOX.at); if(ls('aviel_inbox_rr','')===at) return; lsSet('aviel_inbox_rr',at); send(at).catch(function(){}); }catch(e){} }
+  document.addEventListener('click',function(e){ try{ var b=e.target&&e.target.closest&&e.target.closest('#inboxX,#vPlay'); if(b) mark(); }catch(er){} },true);
+  document.addEventListener('visibilitychange',function(){ try{ if(document.visibilityState!=='visible') return; var p=ls('aviel_inbox_rrp',''); if(p&&p===ls('aviel_inbox_rr','')){ lsSet('aviel_inbox_rrp',''); send(p).catch(function(){}); } }catch(e){} });
+})();
 </script>
 <script>
 (function(){ var b=document.getElementById('thBtn'); if(!b) return;
