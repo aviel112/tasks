@@ -15,7 +15,7 @@ function load() {
   try {
     const d = JSON.parse(fs.readFileSync(PENDING_PATH, 'utf8'))
     const now = Date.now()
-    for (const [id, it] of Object.entries(d.items || {})) if (now - Date.parse(it.at) > MAX_AGE_MS) delete d.items[id]
+    for (const [id, it] of Object.entries(d.items || {})) if (now - Date.parse(it.at) > MAX_AGE_MS && !(it.keepUntil && now < it.keepUntil)) delete d.items[id] /* 28.11.26: טיוטה מתוזמנת (keepUntil) לא פגה לפני הזמן שלה */
     return { nextId: d.nextId || 1, items: d.items || {} }
   } catch {
     return { nextId: 1, items: {} }
@@ -38,10 +38,11 @@ function splitBrainDraft(answer) {
   return draft ? { summary, draft, alt: a1 || a2, alt2: a1 ? a2 : '', risk } : null
 }
 
-function add({ chat_jid, phone, name, text, alt = '', alt2 = '', clientText = '', alias = '', risk = 'high' }) {
+function add({ chat_jid, phone, name, text, alt = '', alt2 = '', clientText = '', alias = '', risk = 'high', keepUntil = 0 }) {
   const d = load()
   const id = d.nextId++
   d.items[id] = { chat_jid, phone: phone || '', name, alias, risk, text: stripEmoji(text), alt: stripEmoji(alt), alt2: stripEmoji(alt2), clientText: String(clientText).slice(0, 600), at: new Date().toISOString(), alertMsgId: null }
+  if (keepUntil) d.items[id].keepUntil = Number(keepUntil)
   save(d)
   return id
 }

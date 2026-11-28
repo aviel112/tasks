@@ -1080,9 +1080,9 @@ const dqSave = (q) => fs.writeFileSync(DQ_PATH, JSON.stringify(q))
 // 22.11.26 (סקירה: tick טוען, מחכה לשליחה, ושומר — ודורס הוספות שקרו בינתיים): כל שינוי בתור רץ בתורו, אחד אחרי השני
 let DQ_LOCK = Promise.resolve()
 const dqLocked = (fn) => (DQ_LOCK = DQ_LOCK.then(fn, fn).catch((e) => console.error('[dq]', e.message)))
-function draftQueuePush(id, text, to, front, img) { return dqLocked(() => draftQueuePush0(id, text, to, front, img)) }
-function draftQueuePush0(id, text, to, front, img) { const q = dqLoad(); if (!q.items.length && !q.cur) { q.total = 0; q.shown = 0 }
-  const it = { id, text, to: to || config.owner }; if (img) it.img = img; if (front) { const k = q.items.findIndex((x) => !x.front); it.front = true; q.items.splice(k < 0 ? q.items.length : k, 0, it) } else q.items.push(it)
+function draftQueuePush(id, text, to, front, img, notBefore, keep) { return dqLocked(() => draftQueuePush0(id, text, to, front, img, notBefore, keep)) }
+function draftQueuePush0(id, text, to, front, img, notBefore, keep) { const q = dqLoad(); if (!q.items.length && !q.cur) { q.total = 0; q.shown = 0 }
+  const it = { id, text, to: to || config.owner }; if (img) it.img = img; if (notBefore) it.notBefore = Number(notBefore); if (keep) it.keep = true; /* 28.11.26: טיוטה מתוזמנת שאביאל ביקש — מוצגת רק מהזמן שנקבע, ולא נמחקת לבד */ if (front) { const k = q.items.findIndex((x) => !x.front); it.front = true; q.items.splice(k < 0 ? q.items.length : k, 0, it) } else q.items.push(it)
   q.total++; dqSave(q); setTimeout(draftQueueTick, 500) }
 // "הבא" / "דלג": מעבירים את הנוכחית לסוף התור (היא נשארת פתוחה לאישור לפי שם או מספר)
 function draftQueueSkip() { const q = dqLoad(); if (!q.items.length && !q.cur) return false
@@ -1094,7 +1094,7 @@ async function draftQueueTick0() {
   if (dqBusy || !config.owner || !clientReady) return
   if (typeof coachOps !== 'undefined' && coachOps.hasPending()) return // 22.11.26 (סקירה): פקודה מחכה ל-1 — לא מציגים טיוטה חדשה, כדי ש-1 יהיה חד-משמעי
   // 22.11.26 (ההודעה לעומר נדרסה כשנכתבה ישירות לקובץ התור): הוספה מבחוץ = קובץ בתיקיית queue-inbox; רק התהליך הזה כותב ל-draft-queue.json
-  try { const dir = path.join(ROOT, 'queue-inbox'); if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) { const fp = path.join(dir, f); try { const x = JSON.parse(fs.readFileSync(fp, 'utf8')); fs.rmSync(fp); if (x && x.id && drafts.get(x.id)) draftQueuePush(x.id, x.text, x.to || config.owner, !!x.front, x.img) } catch (e) { console.error('[dq-inbox]', f, e.message); try { fs.renameSync(fp, fp + '.bad') } catch {} } } } catch (e) {}
+  try { const dir = path.join(ROOT, 'queue-inbox'); if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) { const fp = path.join(dir, f); try { const x = JSON.parse(fs.readFileSync(fp, 'utf8')); fs.rmSync(fp); if (x && x.id && drafts.get(x.id)) draftQueuePush(x.id, x.text, x.to || config.owner, !!x.front, x.img, x.notBefore, x.keep) } catch (e) { console.error('[dq-inbox]', f, e.message); try { fs.renameSync(fp, fp + '.bad') } catch {} } } } catch (e) {}
   const q = dqLoad(); if (q.cur && drafts.get(q.cur) && Date.now() - (q.curAt || 0) < 15 * 60e3) return // אביאל עוד לא טיפל בנוכחית
   // 22.11.26 (אביאל: "תמשיך לשלוח לי" — נתקע 40 דק׳ על עידן): 15 דקות בלי תגובה → הנוכחית לסוף התור (נשארת פתוחה), וממשיכים
   if (q.cur && drafts.get(q.cur) && q.items.some((x) => x.id !== q.cur && drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore))) { q.items.push({ id: q.cur, text: q.curText, to: q.curTo, again: true, shows: (q.curShows || 1) + 1 }); q.cur = null; dqSave(q) }
@@ -1114,9 +1114,10 @@ async function draftQueueTick0() {
         const wroteRecently = last && last.is_from_me && ilDay(Date.parse(String(last.timestamp).replace(' ', 'T'))) === today && !d.clientText
         /* 26.11.26 (אביאל: "העוזרת שולחת לי הודעות שכבר דיברתי עם האנשים"): כתבת לו/ה מאז שהטיוטה נוצרה → נמחקת. כתבת היום → נמחקת (לא נדחית למחר) */
         const talkedSince = !d.clientText && !sentRecently && !wroteRecently && d.at && typeof biz.repliesSince === 'function' && !!(await biz.repliesSince(d.chat_jid, d.at).catch(() => ''))
-        if (!d.clientText && (sentRecently || wroteRecently || talkedSince)) { /* תשובה ללקוח שכתב — לא נוגעים */
+        if (!d.clientText && !it.keep && (sentRecently || wroteRecently || talkedSince)) { /* תשובה ללקוח שכתב — לא נוגעים. keep = אביאל ביקש אותה במפורש */
           if (sentRecently && !it.postponed) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0); drafts.touch && drafts.touch(it.id); later.push({ ...it, postponed: true, notBefore: t.getTime() }); console.log('[dq] postponed to tomorrow:', d.name, it.id); continue } // טיוטה שנייה מהעוזרת באותו יום → למחר. דיברת איתו בעצמך → נמחקת
           drafts.remove(it.id); q.total = Math.max(0, q.total - 1); console.log('[dq] dropped (already messaged):', d.name, it.id); continue } }
+      if (it.keep) drafts.touch && drafts.touch(it.id) /* מתוזמנת: 36 השעות נספרות מרגע ההצגה */
       if (!it.again) q.shown++
       const left = q.items.filter((x) => drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore)).length
       const cap = toWhatsApp(it.text + (left ? `\n\n_(עוד ${left} בתור · *הבא* = לדלג לבינתיים)_` : ''))

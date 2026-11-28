@@ -25,6 +25,14 @@ const P = (n, ph, extra) => ({ name: n, phone: ph, chat_jid: ph + '@lid', ...ext
     delete D[2]; await draftQueueTick(); eq('המדולגת חוזרת בסוף', out, ['A', 'B', 'A'])
     draftQueueSkip(); await T(); eq('הבא על האחרון = הודעה, לא חזרה', out, ['A', 'B', 'A', 'זה האחרון בתור להיום. אפשר לענות עליו, או *לא* כדי לבטל.'])
   })
+  // 28.11.26: טיוטה מתוזמנת — לא מוצגת לפני הזמן; כשהגיע הזמן מוצגת גם אם כבר נשלחה לו הודעה היום (keep)
+  await scenario({ 1: P('עידן', '7'), 2: P('שון', '8') }, [{ at: new Date().toISOString(), chat_jid: '7@lid', jid: '7' }], async ({ draftQueuePush, draftQueueTick, T, out, D }) => {
+    draftQueuePush(1, 'SCHED', 'OWN', false, null, Date.now() + 3600e3, true); await T(); eq('מתוזמנת לעתיד — לא מוצגת', out, [])
+    draftQueuePush(2, 'NOW'); await T(); eq('רגילה מוצגת, המתוזמנת מחכה', out, ['NOW']); eq('המתוזמנת נשמרה בתור', JSON.parse(fs.readFileSync(DQ_FILE(), 'utf8')).items.map((x) => [x.id, !!x.keep, x.notBefore > Date.now()]), [[1, true, true]])
+  })
+  await scenario({ 1: P('עידן', '7') }, [{ at: new Date().toISOString(), chat_jid: '7@lid', jid: '7' }], async ({ draftQueuePush, T, out, D }) => {
+    draftQueuePush(1, 'SCHED', 'OWN', false, null, Date.now() - 1000, true); await T(); eq('מתוזמנת שהגיע זמנה — מוצגת גם אם נשלחה לו הודעה היום', out, ['SCHED']); eq('ולא נמחקה', !!D[1], true)
+  })
   const today = new Date().toISOString()
   await scenario({ 1: P('אודליה', '1'), 2: P('אודליה', '1'), 3: P('לאון', '2', { clientText: 'שאלה' }) }, [{ at: today, chat_jid: '2@lid', jid: '2' }], async ({ draftQueuePush, draftQueueTick, T, out, D, SENT }) => {
     draftQueuePush(1, 'O1'); draftQueuePush(2, 'O2'); draftQueuePush(3, 'L-reply'); await T()
