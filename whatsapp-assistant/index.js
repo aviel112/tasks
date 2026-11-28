@@ -1769,10 +1769,23 @@ async function findBizContact(q) {
   return exact.length === 1 ? exact[0] : null
 }
 
+// 28.11.26 (אביאל בחר: "כן, הודעה אחת"): העוזרת הייתה מנותקת יומיים בלי שידע. מנותקת 10+ דקות → הודעה אחת מהמספר העסקי (דרך הגשר) לצ'אט של אביאל. פעם אחת לכל ניתוק; מתאפס כשמתחברת
+const DOWN_PATH = path.join(ROOT, 'down-alert.json')
+async function downAlertCheck() {
+  let st = {}; try { st = JSON.parse(fs.readFileSync(DOWN_PATH, 'utf8')) } catch {}
+  if (!st.since) { st.since = Date.now(); fs.writeFileSync(DOWN_PATH, JSON.stringify(st)); return }
+  if (st.alerted || Date.now() - st.since < 10 * 60e3 || !config.owner) return
+  try {
+    const r = await fetch('http://127.0.0.1:8080/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: config.owner, message: 'העוזרת התנתקה מהוואטסאפ ולא שולחת כלום כרגע. כדי לחבר אותה: בטלפון העסקי, הגדרות > מכשירים מקושרים > קישור מכשיר, ולסרוק את הקוד שבמחשב (קובץ qr.png בתיקיית העוזרת). או לכתוב לקלוד במחשב "תחבר את העוזרת".' }), signal: AbortSignal.timeout(20000) })
+    if (r.ok) { st.alerted = Date.now(); fs.writeFileSync(DOWN_PATH, JSON.stringify(st)); console.log('[down-alert] sent') } else console.error('[down-alert] bridge', r.status)
+  } catch (e) { console.error('[down-alert]', e.message) }
+}
 client.on('qr', (qr) => {
   qrcode.toFile(QR_PATH, qr, { width: 500, margin: 2 }, () => {})
   setStatus('waiting_qr')
+  downAlertCheck().catch(() => {})
 })
+client.on('disconnected', () => { downAlertCheck().catch(() => {}) })
 
 client.on('authenticated', () => setStatus('authenticated'))
 client.on('auth_failure', (m) => setStatus('auth_failure', { reason: String(m) }))
@@ -1781,6 +1794,7 @@ client.on('disconnected', (r) => { clientReady = false; setStatus('disconnected'
 client.on('authenticated', () => setTimeout(async () => { if (clientReady) return; try { const pg = client.pupPage; await pg.screenshot({ path: path.join(ROOT, 'stuck.png') }); const st = await pg.evaluate(() => ({ t: document.title, b: (document.body && document.body.innerText || '').slice(0, 300) })); console.log('[stuck]', JSON.stringify(st)) } catch (e) { console.log('[stuck] err', e.message) } }, 90000))
 client.on('ready', () => {
   clientReady = true
+  try { fs.rmSync(DOWN_PATH, { force: true }) } catch {} // 28.11.26: מחובר → ההתראה הבאה תישלח בניתוק הבא
   console.log('[apartment] group', aptGid || 'not known yet — waiting for a message in the group')
   try { fs.unlinkSync(QR_PATH) } catch {}
   setStatus(config.owner ? 'paired' : 'ready_waiting_pair')
