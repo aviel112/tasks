@@ -382,7 +382,7 @@ function mohLocal(q){ if(!MOHL) return null; var ws=q.split(/\s+/).filter(Boolea
   return MOHL.filter(function(f){ return ws.every(function(w){ return f[0].indexOf(w)>=0; }); })
     .sort(function(a,b){ var sc=function(n){ return (n.indexOf(q)===0?0:n.indexOf(ws[0])===0?300:800)+(ws.some(function(w){ return n.indexOf('לא '+w)>=0; })?3000:0)+n.length; }; return sc(a[0])-sc(b[0]); }).slice(0,25) /* "אורז מבושל": מבושל קודם, "לא מבושל" בסוף */
     .map(function(f){ return {shmmitzrach:f[0], protein:f[1], carbohydrates:f[2], total_fat:f[3], food_energy:f[4], Code:f[5]}; }); }
-var EXTRA=[]; function loadExtra(){ loadMoh(); api('foods',{}).then(function(r){ EXTRA=r||[]; }).catch(function(){}); }
+var EXTRA=[]; function loadExtra(){ /* 29.11.26 (P24): המאגר הלאומי נטען רק כשמחפשים */ api('foods',{}).then(function(r){ EXTRA=r||[]; }).catch(function(){}); }
 function ematch(q){ q=String(q||'').trim(); if(q.length<2) return []; return EXTRA.filter(function(f){ return f.name.indexOf(q)>=0||(f.brand&&f.brand.indexOf(q)>=0); }).slice(0,6); }
 function pickExtra(f){ var g=+f.g||100, un=g!==100?(function(n){ return /פיתה/.test(n)?'פיתה':/טורטיה|לאפה/.test(n)?'טורטיה':/חטיף/.test(n)?'חטיף':/משקה|בקבוק/.test(n)?'בקבוק':/יוגורט|מעדן|דנונה|יופלה|מולר|גביע|קוטג/.test(n)?'גביע':/במבה|ביסלי|שקית/.test(n)?'שקית':/נודלס|חבילה/.test(n)?'חבילה':/דגני|קראנץ|פצפוצ/.test(n)?'מנה':/פרוסה|לחם/.test(n)?'פרוסה':/קופסה|טונה/.test(n)?'קופסה':'יחידה'; })(String(f.name)):'מנה'; pick({name:f.name+(f.brand?' '+f.brand:''), p:f.p, c:f.c, fat:f.fat, k100:f.k100, units:[[un,g]], g:g, own:g!==100}); } /* מוצר מהמאגר של אביאל עם משקל יחידה: היחידה שלו קודמת (פיתה 55 ג׳, לא 90) */
 var SCAN={reader:null,stream:null,off:null};
@@ -913,7 +913,7 @@ THEME_JS = """<script>
 </script>"""
 h = html
 h = h.replace('<title>AVIEL · ליווי אישי</title>', '<title>AVIEL · בטא</title>', 1)
-h = h.replace('</head>', '<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer></script></head>', 1)
+# 29.11.26 (P24): ZXing loads on demand (loadZX in beta-extra.js), not in <head> for everyone
 h = h.replace('</style>', CSS + '</style>', 1)
 h = h.replace('family=Secular+One&', 'family=Secular+One&family=Frank+Ruhl+Libre:wght@500;700&', 1)
 h = h.replace('</style>', LUX_CSS + '</style>', 1)
@@ -1068,7 +1068,7 @@ man.update({'name': 'AVIEL בטא', 'short_name': 'AVIEL β'})
 for f in ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'hero.jpg', 'wk-push.jpg', 'wk-back.jpg', 'wk-legs.jpg', 'wk-glutes.jpg', 'wk-full.jpg']:
     if (ROOT / f).exists(): shutil.copy(ROOT / f, OUT / f)
 (OUT / 'sw.js').write_text("""// בטא: מטמון + התראות פוש (הודעה נמשכת מהשרת)
-const C = 'aviel-beta-v332-""" + __import__('hashlib').md5(h.encode('utf8')).hexdigest()[:8] + """', API = '""" + API + """';
+const C = 'aviel-beta-v333-""" + __import__('hashlib').md5(h.encode('utf8')).hexdigest()[:8] + """', API = '""" + API + """';
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icon-192.png']))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k.indexOf(C.replace(/\d.*$/, '')) === 0).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
@@ -1097,7 +1097,12 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(token().then(t => clients.matchAll({ type: 'window' }).then(ws => ws.length ? ws[0].focus() : clients.openWindow('./?t=' + t))));
+  /* 29.11.26 (P03): התראת מנוחה רק מחזירה לאפליקציה. כל התראה אחרת פותחת את הבית על ההודעה מאביאל */
+  const rest = e.notification.tag === 'rest';
+  e.waitUntil(token().then(t => clients.matchAll({ type: 'window' }).then(ws => {
+    if (!ws.length) return clients.openWindow('./?t=' + t + (rest ? '' : '&go=msg'));
+    return Promise.resolve(ws[0].focus()).catch(() => null).then(c => { if (!rest) { try { (c || ws[0]).postMessage({ go: 'msg' }); } catch (er) {} } });
+  })));
 });
 """, encoding='utf8')
 print('beta built', len(h))

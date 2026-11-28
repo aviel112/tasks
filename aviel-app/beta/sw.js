@@ -1,5 +1,5 @@
 // בטא: מטמון + התראות פוש (הודעה נמשכת מהשרת)
-const C = 'aviel-beta-v332-e81579a7', API = 'https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec';
+const C = 'aviel-beta-v333-381dcb15', API = 'https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec';
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icon-192.png']))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k.indexOf(C.replace(/\d.*$/, '')) === 0).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
@@ -28,5 +28,10 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(token().then(t => clients.matchAll({ type: 'window' }).then(ws => ws.length ? ws[0].focus() : clients.openWindow('./?t=' + t))));
+  /* 29.11.26 (P03): התראת מנוחה רק מחזירה לאפליקציה. כל התראה אחרת פותחת את הבית על ההודעה מאביאל */
+  const rest = e.notification.tag === 'rest';
+  e.waitUntil(token().then(t => clients.matchAll({ type: 'window' }).then(ws => {
+    if (!ws.length) return clients.openWindow('./?t=' + t + (rest ? '' : '&go=msg'));
+    return Promise.resolve(ws[0].focus()).catch(() => null).then(c => { if (!rest) { try { (c || ws[0]).postMessage({ go: 'msg' }); } catch (er) {} } });
+  })));
 });
