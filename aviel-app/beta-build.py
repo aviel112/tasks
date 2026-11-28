@@ -882,15 +882,22 @@ function onbPushStep(){ var st=onbPush(); if(!st) return null;
   if(st==='install') return {t:'תזכורות ממני',h:'<p>באייפון התזכורות עובדות רק כשהאפליקציה על מסך הבית. דקה אחת וזה מאחוריך:</p><ol><li><span>לוחצים על כפתור השיתוף בספארי (ריבוע עם חץ).</span></li><li><span>בוחרים "הוספה למסך הבית".</span></li><li><span>פותחים את האפליקציה מהאייקון ומפעילים תזכורות.</span></li></ol>',b:'הבנתי'};
   return {t:'תזכורות ממני',h:'<p>שקילה בבוקר, סוף מנוחה באימון, צ׳ק-אין והודעות ממני. בלי זה שום תזכורת לא מגיעה אליך.</p>',b:'הפעלת תזכורות',skip:'לא עכשיו',go:function(){ var pb=document.getElementById('pushBtn'); if(pb) pb.click(); }}; }
 function onbRun(steps,done){ var i=0, s=document.createElement('div'); s.className='sheet onb'; s.setAttribute('role','dialog'); s.setAttribute('aria-modal','true'); s.setAttribute('aria-labelledby','shT');
-  function next(){ i++; if(i>=steps.length){ s.remove(); if(done) done(); } else draw(); }
-  function draw(){ var st=steps[i]; s.innerHTML='<div class="sheet-in">'+(steps.length>1?'<div class="onbn"><span class="num">'+(i+1)+'</span> מתוך <span class="num">'+steps.length+'</span></div>':'')+'<h2 id="shT">'+esc(st.t)+'</h2>'+st.h+'<button type="button" class="onbgo">'+esc(st.b)+'</button>'+(st.skip?'<button type="button" class="linkbtn onbskip">'+esc(st.skip)+'</button>':'')+'</div>';
-    s.querySelector('.onbgo').onclick=function(){ if(st.go) st.go(); next(); }; var sk=s.querySelector('.onbskip'); if(sk) sk.onclick=next; s.querySelector('.onbgo').focus(); }
+  /* 29.11.26 (אביאל, P23): כפתור סגירה, נגיעה ברקע ו-Escape סוגרים */
+  var fin=false, end=function(){ if(fin) return; fin=true; s.remove(); document.removeEventListener('keydown',onk); if(done) done(); }, onk=function(e){ if(e.key==='Escape') end(); };
+  s.addEventListener('click',function(e){ if(e.target===s) end(); }); document.addEventListener('keydown',onk);
+  function next(){ i++; if(i>=steps.length) end(); else draw(); }
+  function draw(){ var st=steps[i]; s.innerHTML='<div class="sheet-in"><button type="button" class="shx" aria-label="סגירה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>'+(steps.length>1?'<div class="onbn"><span class="num">'+(i+1)+'</span> מתוך <span class="num">'+steps.length+'</span></div>':'')+'<h2 id="shT">'+esc(st.t)+'</h2>'+st.h+'<button type="button" class="onbgo">'+esc(st.b)+'</button>'+(st.skip?'<button type="button" class="linkbtn onbskip">'+esc(st.skip)+'</button>':'')+'</div>';
+    s.querySelector('.onbgo').onclick=function(){ if(st.go) st.go(); next(); }; var sk=s.querySelector('.onbskip'); if(sk) sk.onclick=function(){ if(st.skipGo) st.skipGo(); next(); }; s.querySelector('.shx').onclick=end; s.querySelector('.onbgo').focus(); }
   document.body.appendChild(s); draw(); }
 var _renderIntro=render; render=function(){ _renderIntro.apply(this,arguments); if(document.querySelector('.sheet')) return; var seen=0, pseen=0; try{ seen=localStorage.getItem('aviel_intro_v1'); pseen=localStorage.getItem('aviel_onb_push'); }catch(e){}
   var ps=onbPushStep(), mark=function(k){ try{ localStorage.setItem(k,'1'); }catch(e){} };
-  if(!seen){ var steps=[{t:HELP.intro.t,h:'<ol>'+HELP.intro.l.map(function(x){ return '<li><span>'+esc(x)+'</span></li>'; }).join('')+'</ol>',b:'הבא'}]; if(ps) steps.push(ps);
-    steps.push({t:'הצעד הראשון: שקילה',h:'<p>נשקלים עכשיו ורושמים את המספר. ממנו מתחילים למדוד כל שינוי, ומחר בבוקר ממשיכים מאותו מקום.</p>',b:'לשקילה',skip:'אחר כך',go:function(){ try{ show('home'); var w=document.getElementById('wIn'); if(w){ w.scrollIntoView({block:'center'}); w.focus(); } }catch(e){} }});
-    mark('aviel_onb_push'); onbRun(steps,function(){ mark('aviel_intro_v1'); }); }
+  /* 29.11.26 (אביאל, P23): הפתיחה רק למי שעוד לא נשקל אף פעם — לפי נתונים טריים מהשרת, לא לפי מטמון ריק (אחרי התקנה לאייפון הזיכרון מתאפס).
+     מסך אחד: באייפון בספארי — איך מוסיפים למסך הבית, ובכל מקום אחר — "מתחילים בשקילה". שני הסימונים נשמרים כבר כשהמסך מופיע */
+  if(!seen){ if(typeof FRESH==='undefined'||!FRESH||!D) return; var weighed=D.lastKg!=null||(D.week||[]).some(function(x){ return x&&+x.kg>0; })||+D.weekNo>0;
+    mark('aviel_intro_v1'); mark('aviel_onb_push'); if(weighed) return;
+    var goW=function(){ try{ show('home'); var w=document.getElementById('wIn'); if(w){ w.scrollIntoView({block:'center'}); w.focus(); } }catch(e){} };
+    if(ps&&onbPush()==='install') onbRun([{t:ps.t,h:ps.h,b:'לשקילה',skip:'אחר כך',go:goW}]);
+    else onbRun([{t:'מתחילים בשקילה',h:'<p>נשקלים בבוקר ורושמים את המספר. מכאן מודדים כל שינוי.</p>',b:'לשקילה',skip:'איך זה עובד',go:goW,skipGo:function(){ setTimeout(function(){ openHelp('home'); },0); }}]); }
   else if(!pseen&&ps){ mark('aviel_onb_push'); onbRun([ps]); } };
 </script>"""
 THEME_HEAD = "<script>(function(){var t=null;try{t=localStorage.getItem('aviel_theme');}catch(e){}if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='light'?'#f7f3ec':'#0d0d0f';})();</script>"
@@ -1033,11 +1040,11 @@ h = h.replace("try{ if(T) localStorage.setItem('aviel_t',T); else T=localStorage
 h = h.replace("if(d.status){ $('#kStat').textContent=d.status.icon||'—';", "if(d.status){ var _si=d.status.icon||'', _sc=/🟢|✅/.test(_si)?'good':/🟡|🟠/.test(_si)?'warn':/🔴/.test(_si)?'bad':''; if(_si){ $('#kStat').innerHTML='<i class=\"sdot'+(_sc?' s-'+_sc:'')+'\"></i>'; } else $('#kStat').textContent='—';", 1)
 # כניסה בלי קישור: טלפון + שם פרטי → השרת מחזיר את הקוד האישי (api=login)
 LOGIN_JS = """function showLogin(){ $('#boot').hidden=true; $('#tabs').hidden=true; var f=$('#fatal'); f.hidden=false; f.style.borderColor='var(--line)';
-  f.innerHTML='<b style="font-size:20px">כניסה לאפליקציה</b><div class="sub" style="margin:6px 0 14px">מספר הטלפון והשם הפרטי, כמו שמסרת לאביאל</div><form id="lg" class="stack" style="gap:10px"><input id="lgPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="מספר טלפון" aria-label="מספר טלפון" style="font-size:18px"><input id="lgName" autocomplete="given-name" placeholder="שם פרטי" aria-label="שם פרטי" style="font-size:18px"><button type="submit" class="installbtn">כניסה</button></form><div class="sub" style="margin-top:12px">נכנסים פעם אחת, ומאז האפליקציה זוכרת אותך</div>';
+  f.innerHTML='<b style="font-size:20px">כניסה לאפליקציה</b><div class="sub" style="margin:6px 0 14px">מספר הטלפון והשם הפרטי, כמו שמסרת לאביאל</div><form id="lg" class="stack" style="gap:10px"><input id="lgPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="מספר טלפון" aria-label="מספר טלפון" style="font-size:18px"><input id="lgName" autocomplete="given-name" placeholder="שם פרטי" aria-label="שם פרטי" style="font-size:18px"><button type="submit" class="installbtn">כניסה</button><div id="lgErr" class="sub" role="alert" style="color:var(--bad,#e5534b);min-height:0" hidden></div></form><div class="sub" style="margin-top:12px">נכנסים פעם אחת, ומאז האפליקציה זוכרת אותך</div><a class="linkbtn" style="display:inline-block;margin-top:14px;font-size:14px" href="https://wa.me/972537718200?text='+encodeURIComponent('לא מצליחים להיכנס לאפליקציה')+'" target="_blank" rel="noopener">לא מצליחים להיכנס? כתבו לאביאל</a>'; /* 29.11.26 (P23) */
   $('#lg').onsubmit=function(ev){ ev.preventDefault(); var b=this.querySelector('button'); b.disabled=true; b.textContent='בודק...';
     fetch(API+'?api=login&p='+encodeURIComponent(JSON.stringify({phone:$('#lgPhone').value,name:$('#lgName').value}))+'&_='+Date.now()).then(function(r){ return r.json(); })
       .then(function(j){ if(!j.ok) throw new Error(j.error||'לא הצלחנו להיכנס'); try{ localStorage.setItem('aviel_tb',j.r.t); }catch(e){} location.replace(location.pathname+'?t='+j.r.t); })
-      .catch(function(e){ toast((e&&e.name==='TypeError')||/fetch|network|load failed|unexpected/i.test(e.message)?'אין חיבור לאינטרנט':e.message,1); b.disabled=false; b.textContent='כניסה'; }); }; }
+      .catch(function(e){ var em=(e&&e.name==='TypeError')||/fetch|network|load failed|unexpected/i.test(e.message)?'אין חיבור לאינטרנט':e.message, le=document.getElementById('lgErr'); if(le){ le.textContent=em; le.hidden=false; } toast(em,1); b.disabled=false; b.textContent='כניסה'; }); }; }
 """
 old_if = "if(!T){ fatal('צריך לפתוח את האפליקציה מהקישור האישי שאביאל שלח בוואטסאפ.'); }"
 assert h.count(old_if)==1 if False else True
@@ -1061,7 +1068,7 @@ man.update({'name': 'AVIEL בטא', 'short_name': 'AVIEL β'})
 for f in ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'hero.jpg', 'wk-push.jpg', 'wk-back.jpg', 'wk-legs.jpg', 'wk-glutes.jpg', 'wk-full.jpg']:
     if (ROOT / f).exists(): shutil.copy(ROOT / f, OUT / f)
 (OUT / 'sw.js').write_text("""// בטא: מטמון + התראות פוש (הודעה נמשכת מהשרת)
-const C = 'aviel-beta-v331-""" + __import__('hashlib').md5(h.encode('utf8')).hexdigest()[:8] + """', API = '""" + API + """';
+const C = 'aviel-beta-v332-""" + __import__('hashlib').md5(h.encode('utf8')).hexdigest()[:8] + """', API = '""" + API + """';
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icon-192.png']))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k.indexOf(C.replace(/\d.*$/, '')) === 0).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
