@@ -6,7 +6,7 @@ description: מקים מתאמן חדש של אביאל מאפס עד אפליק
 # הקמת מתאמן מאפס
 
 כל הקריאות לשרת דרך הכלי: `node whatsapp-assistant/tools/coach.js <fn> '<JSON מערך>'` (מתיקיית הפרויקט).
-`plan <token>` / `data <token>` מראים מה האפליקציה רואה. לא לפתוח את קישור המתאמן בדפדפן — זה מסמן אצלו "נכנס".
+`plan <token>` מראה מה האפליקציה רואה (תפריט ותוכנית). לא לפתוח את קישור המתאמן בדפדפן ולא לקרוא ל-`?api=data` (הכלי חוסם `data`) — שניהם מסמנים אצלו "נכנס/ה לאפליקציה". נתוני שימוש בלי לסמן: `dashboardPulse '[]'`, `dashboardClientCard`, `dashboardWeekFacts`, `dashboardPhotoStatus`.
 
 ## אזהרה
 `dashboardNote` שולח הודעה למתאמן באפליקציה עם התראה — לא להשתמש בו להערות פנימיות. הערות פנימיות (פגישה, מצב אישי, תשלום) → whatsapp-assistant/brain/clients/<שם>.md.

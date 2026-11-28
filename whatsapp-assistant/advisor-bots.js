@@ -305,9 +305,10 @@ async function dailyCloseList() {
 async function renewalResults(c) {
   const card = await coachApi('dashboardClientCard', [c.name]); if (!card || !card.token) return ''
   const get = async (api) => { const r = await fetch(INTAKE_LINK + '?api=' + api + '&t=' + encodeURIComponent(card.token), { signal: AbortSignal.timeout(60000) }); const j = await r.json(); return (j && j.r) || {} }
-  const [D, P] = await Promise.all([get('data'), get('plan')]); const parts = []
-  const ws = (D.hist || []).map((x) => Number(x[1])).filter((x) => x > 30), goal = String(card.goal || '')
-  if (ws.length >= 4) { const diff = Math.round((ws[ws.length - 1] - ws[0]) * 10) / 10; if (/ירידה|חיטוב/.test(goal) && diff <= -1) parts.push('ירדת ' + Math.abs(diff) + ' ק״ג'); else if (/עלייה|מסה/.test(goal) && diff >= 1) parts.push('עלית ' + diff + ' ק״ג') }
+  /* 28.11.26: בלי ‎?api=data‎ (מסמן 'נכנס/ה לאפליקציה'). המשקל הראשון והאחרון ומספר השקילות מגיעים מהכרטיס בלוח */
+  const P = await get('plan'); const parts = []
+  const w0 = Number(card.first), w1 = Number(card.last), nW = Number((card.target && card.target.weighs) || (card.spark || []).length || 0), goal = String(card.goal || '')
+  if (w0 > 30 && w1 > 30 && nW >= 4) { const diff = Math.round((w1 - w0) * 10) / 10; if (/ירידה|חיטוב/.test(goal) && diff <= -1) parts.push('ירדת ' + Math.abs(diff) + ' ק״ג'); else if (/עלייה|מסה/.test(goal) && diff >= 1) parts.push('עלית ' + diff + ' ק״ג') }
   const ups = []; Object.keys(P.lifts || {}).forEach((ex) => { const L = P.lifts[ex], f = L && L.first && Number(L.first.kg), b = L && Number(L.best); if (f > 0 && b > f) ups.push({ ex, f, b, pct: (b - f) / f }) })
   if (ups.length) { ups.sort((a, b) => b.pct - a.pct); const t = ups[0]; parts.push((parts.length ? 'ו' : '') + 'עלית במשקלים ב-' + ups.length + ' תרגילים (' + t.ex.replace(/\s*\([^)]*\)\s*$/, '') + ' מ-' + t.f + ' ל-' + t.b + ' ק״ג)') }
   return parts.length ? parts.join(' ') + '.' : ''

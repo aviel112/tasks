@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 23.11.26 (אביאל: "כרטיס מתאמן כתמונה"): node whatsapp-assistant/tools/trainee-card.js "<שם>" → PNG שחור-זהב + שורת סיכום
-// נתונים: לוח (כרטיס, שבוע, כניסות) + נתוני האפליקציה (?api=data — לא מסמן כניסה). לא ממציא: מה שחסר מוצג כ"—".
+// נתונים: רק מהלוח (כרטיס, שבוע, דופק, יעד צעדים, מצב תמונות). לא ‎?api=data‎ — הוא מסמן בשרת "נכנס/ה לאפליקציה" (28.11.26). לא ממציא: מה שחסר מוצג כ"—".
 const fs = require('fs'), path = require('path'), os = require('os')
 const U = 'https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec'
 const coach = (fn, args) => fetch(U, { method: 'POST', body: JSON.stringify({ api: 'coach', k: 'c7dfe880cf024fc59fcc9a8a', fn, args: args || [] }) }).then((r) => r.json()).then((j) => j.ok ? j.r : null).catch(() => null)
@@ -13,18 +13,20 @@ const ilDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jer
   const c = all.find((x) => x.name === q) || all.find((x) => x.name.startsWith(q + ' ') || x.name.split(' ')[0] === q) || all.find((x) => x.name.includes(q))
   if (!c) { console.error('לא מצאתי מתאמן בשם הזה'); process.exit(1) }
   const [card, wf] = await Promise.all([coach('dashboardClientCard', [c.name]), coach('dashboardWeekFacts', [c.name])])
-  const d = card && card.token ? await fetch(`${U}?api=data&t=${card.token}`).then((r) => r.json()).then((j) => j.ok ? j.r : null).catch(() => null) : null
+  const [pulseAll, sgR, phAll] = await Promise.all([coach('dashboardPulse'), coach('dashboardStepsGoal', [c.name, null]), coach('dashboardPhotoStatus')]) // קריאות לוח בלבד; null = קריאת היעד בלי לשנות
+  const pu = (pulseAll || {})[c.name] || {}, ph = (phAll || []).find((x) => x && x.name === c.name)
   const today = ilDay(), daysIn = c.start ? Math.round((Date.parse(today) - Date.parse(c.start)) / 864e5) : null
   const spark = ((card && card.spark) || []).map((x) => +x.kg).filter((x) => x > 0)
   const first = card && card.first, last = card && card.last, diff = first && last ? last - first : null
   const loss = /ירידה|חיטוב/.test(c.goal || (card && card.goal) || '')
   const good = diff == null ? null : loss ? diff < 0 : diff > 0
-  const wk = (d && d.week) || [], sg = (d && +d.stepsGoal) || 0, stepsDays = wk.filter((x) => x.steps != null), stepsAvg = stepsDays.length ? Math.round(stepsDays.reduce((a, x) => a + +x.steps, 0) / stepsDays.length) : null
+  const sg = +(sgR && sgR.n) || 0, stepsAvg = pu.steps7 ? Math.round(+pu.steps7) : null
   const ups = ((wf && wf.up) || []).slice(0, 3)
   const miss = []
   if (!(c.seen && (c.seen.d || c.seen.at))) miss.push('עוד לא נכנס/ה לאפליקציה')
   if (card && !(card.blood || card.bloodFile || (card.bloodFiles || []).length || card.bloodPending)) miss.push('בדיקות דם')
-  if (d && d.photoDue) miss.push('תמונות')
+  { const pl = String((ph && ph.last) || '').slice(0, 10), addD = (x, n) => { const t = new Date(x + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10) } // תמונות: התחלה מהיום השני, אחר כך 30 יום מהאחרונה
+    if (ph && (pl ? addD(pl, 30) <= today : (c.start && addD(String(c.start).slice(0, 10), 1) <= today))) miss.push('תמונות') }
   if (wf && wf.weighs != null && wf.weighs < 3) miss.push(`רק ${wf.weighs} שקילות השבוע`)
   // גרף משקל
   let svg = ''

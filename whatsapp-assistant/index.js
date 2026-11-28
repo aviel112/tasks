@@ -1654,7 +1654,7 @@ setInterval(() => coachCmd.names(), 36e5)
 const morningAgent = require('./morning-agent')
 // 22.11.26 (אביאל בחר בסקר): תזכורת תוספים, ציון דרך, בדיקה אחרי אימון — טיוטות בתור, רק עם נתונים אמיתיים
 const care = require('./care')
-care.init({ askOnce: askBrainOnce, coachApi, dataOf: async (t) => { const r = await fetch(APP_EXEC + '?api=data&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null }, planOf: async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null },
+care.init({ askOnce: askBrainOnce, coachApi, /* 28.11.26: בלי dataOf — ‎?api=data‎ מסמן בשרת 'נכנס/ה לאפליקציה'. נתונים רק מהלוח (dashboardPulse / dashboardPhotoStatus / dashboardStepsGoal) */ planOf: async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null },
   alertWithDraft, drafts, biz, today: () => ilDay(Date.now()), log: (...a) => console.error(...a) })
 const careRun = (fn, tag) => async () => { if (!config.owner || !clientReady || !(await biz.bridgeAlive())) return; try { const n = await care[fn](); if (n) console.log('[care]', tag, n) } catch (e) { console.error('[care]', tag, e.message) } }
 setInterval(() => { const f = path.join(ROOT, 'round-now.flag'); if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); careRun('roundAll', 'round')() } }, 60e3) // 26.11.26: סבב הודעות לפי בקשה (מקלוד קוד)

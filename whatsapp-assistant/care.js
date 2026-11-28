@@ -111,14 +111,17 @@ const talkedToday = async (c, who, today) => D.drafts.sentFor({ name: c.name, ph
 const weekKey = (d) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t.toISOString().slice(0, 10) } // ראשון של השבוע
 
 // 1) צעדים בערב (20:00): רק מי שיש לו יעד, רשם היום צעדים (אחרת לא יודעים) ורחוק ממנו ב-25%+. עד פעמיים בשבוע
+// 28.11.26: הנתונים מהלוח בלבד (dashboardPulse.stepsT + dashboardStepsGoal). ‎?api=data‎ מסמן בשרת "נכנס/ה לאפליקציה" — אסור לקרוא לו מכאן
 async function stepsPush() {
   const st = load(); st.steps = st.steps || {}; const today = D.today(), wk = weekKey(today); let made = 0
+  const pulse = (await D.coachApi('dashboardPulse').catch(() => null)) || {}
   for (const c of await people()) {
     const rec = st.steps[c.name] || {}; if (rec.last === today || (rec.wk === wk && rec.n >= 2)) continue
+    const pu = pulse[c.name], n = pu && pu.stepsT != null && pu.stepsT !== '' ? +pu.stepsT : null; if (n == null) continue // לא רשם/ה היום = לא יודעים
     const card = await D.coachApi('dashboardClientCard', [c.name]).catch(() => null); if (!card || !card.token) continue
-    const d = await D.dataOf(card.token).catch(() => null); if (!d || (d.feat && d.feat.steps === false)) continue
-    const goal = +d.stepsGoal || 0, t = (d.week || []).find((x) => x.d === today), n = t && t.steps != null ? +t.steps : null
-    if (!goal || n == null || n >= goal * 0.75 || goal - n < 1500) continue
+    const eff = card.feat && card.feat.eff; if (eff && eff.steps === false) continue
+    const g = await D.coachApi('dashboardStepsGoal', [c.name, null]).catch(() => null), goal = +(g && g.n) || 0 // null = קריאה בלבד (כמו הלוח)
+    if (!goal || n >= goal * 0.75 || goal - n < 1500) continue
     const who = await whoOf(c); if (busyWith(who) || await talkedToday(c, who, today)) continue
     const left = goal - n, mins = Math.max(10, Math.round(left / 100 / 5) * 5)
     const id = await D.alertWithDraft({ title: 'צעדים', who, headline: `${n.toLocaleString('he-IL')} מתוך ${goal.toLocaleString('he-IL')} צעדים היום`,
@@ -165,20 +168,26 @@ async function bloodNag() {
   return made
 }
 
-// 4) תמונות שלא הועלו: האפליקציה מבקשת תמונות (photoDue) כבר 3 ימים ברצף. פעם אחת לכל בקשה
+// 4) תמונות שלא הועלו: הגיע הזמן לתמונות (התחלה: מהיום השני; אחר כך: 30 יום מהתמונה האחרונה) כבר 3 ימים. פעם אחת לכל סבב
+// 28.11.26: מהלוח בלבד (dashboardPhotoStatus: מתי הועלתה התמונה האחרונה). לא ‎?api=data‎ — הוא מסמן "נכנס/ה לאפליקציה"
+const addDays = (d, n) => { const t = new Date(String(d).slice(0, 10) + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10) }
 async function photosNag() {
   const st = load(); st.ph = st.ph || {}; const today = D.today(); let made = 0
+  const ps = {}; ((await D.coachApi('dashboardPhotoStatus').catch(() => null)) || []).forEach((x) => { if (x && x.name) ps[x.name] = x })
   for (const c of await people()) {
+    const p = ps[c.name]; if (!p) continue // לא ברשימת התמונות של הלוח (בלי אפליקציה / בלי תמונות)
     const card = await D.coachApi('dashboardClientCard', [c.name]).catch(() => null); if (!card || !card.token) continue
-    const d = await D.dataOf(card.token).catch(() => null); if (!d) continue
-    const rec = st.ph[c.name] || {}
-    if (!d.photoDue || (d.feat && d.feat.photos === false)) { if (rec.since) { delete st.ph[c.name]; save(st) } continue }
-    if (!rec.since) { st.ph[c.name] = { since: today }; save(st); continue }
-    if (rec.sent || days(rec.since, today) < 3) continue
+    const eff = card.feat && card.feat.eff, last = String(p.last || '').slice(0, 10), key = last || 'start'
+    const since = last ? addDays(last, 30) : (c.start ? addDays(c.start, 1) : null)
+    let rec = st.ph[c.name] || {}
+    if ((eff && eff.photos === false) || !since || since > today) { if (rec.key && rec.key !== key) { delete st.ph[c.name]; save(st) } continue } // לא הגיע הזמן
+    if (rec.key && rec.key !== key) rec = {} // הועלו תמונות מאז → סבב חדש
+    if (!rec.key) { rec.key = key; st.ph[c.name] = rec; save(st) }
+    if (rec.sent || days(since, today) < 3) continue
     const who = await whoOf(c); if (busyWith(who) || await talkedToday(c, who, today)) continue
-    const firstTime = !(card.ba || []).length
-    const id = await D.alertWithDraft({ title: 'תמונות', who, headline: `${firstTime ? 'תמונות התחלה' : 'תמונות החודש'} מחכות ${days(rec.since, today)} ימים`,
-      situation: `האפליקציה מבקשת מ${first(c.name)} ${firstTime ? 'תמונות התחלה' : 'את תמונות החודש'} כבר ${days(rec.since, today)} ימים, ועוד לא הועלו. 4 תמונות: חזית, שני הצדדים וגב, באותו מקום ובאותה תאורה. רק אביאל רואה אותן.`,
+    const firstTime = !last, wait = days(since, today), waitTxt = wait > 30 ? 'יותר מחודש' : wait + ' ימים'
+    const id = await D.alertWithDraft({ title: 'תמונות', who, headline: `${firstTime ? 'תמונות התחלה' : 'תמונות החודש'} מחכות ${waitTxt}`,
+      situation: `האפליקציה מבקשת מ${first(c.name)} ${firstTime ? 'תמונות התחלה' : 'את תמונות החודש'} כבר ${waitTxt}, ועוד לא הועלו. 4 תמונות: חזית, שני הצדדים וגב, באותו מקום ובאותה תאורה. רק אביאל רואה אותן.`,
       extraRules: 'הודעה קצרה (2–3 שורות) בקול של אביאל: למה התמונות חשובות (המשקל לא מראה הכל, התמונות כן), לבקש להצטלם היום, שתי דקות מול מראה. בלי לחץ ובלי מבוכה.', hold: true, noQuote: true }).catch((e) => { D.log('[care-ph]', c.name, e.message); return false })
     if (id) { rec.sent = today; st.ph[c.name] = rec; made++; save(st) }
   }
@@ -214,7 +223,7 @@ async function lifeEvents() {
 // 26.11.26: המתאמן כתב שכבר עשה (stops.js) → סוגרים את התזכורת הזו לגמרי
 function closeTopic(name, topic) { const st = load(); const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
   if (topic === 'blood') { st.blood = st.blood || {}; st.blood[name] = { n: 99, last: today, closed: 'client' } }
-  if (topic === 'photos') { st.ph = st.ph || {}; st.ph[name] = { since: today, sent: today, closed: 'client' } }
+  if (topic === 'photos') { st.ph = st.ph || {}; st.ph[name] = { ...(st.ph[name] || {}), sent: today, closed: 'client' } }
   save(st) }
 // ===== 26.11.26 (אביאל: "תכין לי הודעות לכל מי שצריך, שיראה ענייני"): סבב אחד על כל הפעילים.
 // לכל מתאמן: נתוני השבוע מהלוח → המוח מחליט אם יש סיבה עניינית להודעה (לא נכנס, לא נשקל, לא רשם, ניצחון אמיתי). רק אז טיוטה לתור.
