@@ -91,15 +91,26 @@ const TECH_RE = /```|python3? -c|\bcd ~\/|תריץ (?:את )?(?:הפקודה|ז�
 // 23.11.26 (אביאל: "ההודעות לא ברורות"): רשת ביטחון — מילים באנגלית שחוזרות בהודעות אליו מוחלפות בעברית (לא בתוך קישורים)
 const EN_HE = [[/\bcounter-?intuitive\b/gi, 'הפוך ממה שמצפים'], [/\bcaptions?\b/gi, 'כיתוב'], [/\bhooks?\b/gi, 'פתיחה'], [/\bCTA\b/g, 'קריאה לפעולה'], [/\bdrafts?\b/gi, 'טיוטה'], [/\bpunch\b/gi, 'פאנץ׳'], [/\breels?\b/gi, 'רילס'], [/\bstory\b/gi, 'סטורי'], [/\bstories\b/gi, 'סטוריז'], [/\bfeedback\b/gi, 'משוב'], [/\bdeadline\b/gi, 'דדליין'], [/\bengagement\b/gi, 'מעורבות'], [/\breach\b/gi, 'חשיפה'], [/\bviews\b/gi, 'צפיות'], [/\bfollowers\b/gi, 'עוקבים'], [/\bbatch\b/gi, 'סבב'], [/\bupload(ed)?\b/gi, 'העלאה'], [/\bdeploy(ed)?\b/gi, 'פריסה'], [/\bbug\b/gi, 'תקלה'], [/\bfix(ed)?\b/gi, 'תיקון'], [/\bOK\b/g, 'בסדר']]
 function heOnly(t) { if (typeof t !== 'string' || !/[֐-׿]/.test(t)) return t; return t.split(/(https?:\/\/\S+)/).map((part, i) => i % 2 ? part : EN_HE.reduce((acc, [re, he]) => acc.replace(re, he), part)).join('') }
-{ const _send = client.sendMessage.bind(client); client.sendMessage = (to, ...r) => { let dest = to
+// 29.11.26 (אביאל: "את שולחת לי כמה הודעות יחד ואז אני לא יודע על מה לענות"): הודעה אוטומטית לקבוצת המתאמנים בזמן שטיוטה מוצגת
+// (או שאלה אוטומטית מחכה לתשובה) מחכה, ויוצאת מיד אחרי שאביאל טיפל / אחרי 15 דקות. דחוף יוצא תמיד מיד. ראו hold.js
+const HOLD = require('./hold').createHold({ file: path.join(ROOT, 'held-msgs.json') })
+const HOLD_LEFT = HOLD.leftovers() // מה שחיכה לפני אתחול — נשלח בהודעה אחת אחרי העלייה
+const HOLD_PASS = new Set() // הודעות שהתור עצמו שולח (טיוטה / שחרור) — לא נעצרות
+function holdBusy() { try { const q = dqLoad(); if (q.cur && drafts.get(q.cur) && Date.now() - (q.curAt || 0) < 15 * 60e3) return true } catch (e) {} try { if (coachOps.hasPending()) return true } catch (e) {} return HOLD.askBusy() }
+{ const _send = client.sendMessage.bind(client); client.sendMessage = (to, ...r) => { let dest = to; const raw0 = typeof r[0] === 'string' ? r[0] : String((r[1] && r[1].caption) || '')
     try { if ((to === config.owner || routes.catOf(to)) && typeof r[0] === 'string') r[0] = heOnly(r[0]) } catch {}
     if (to === config.owner && typeof r[0] === 'string' && TECH_RE.test(r[0])) { try { fs.appendFileSync(path.join(ROOT, 'brain', 'tech-todo.md'), `\n## ${new Date().toISOString()}\n${r[0].slice(0, 3000)}\n`) } catch {} console.log('[tech-filter] held a technical message for Claude Code'); r[0] = toWhatsApp('משהו טכני לא הצליח אצלי. העברתי לתיקון, לא צריך לעשות כלום.') }
     try { const st0 = CHAT_ALS.getStore() || {}; if (to === config.owner && st0.say && LAST_SAY.dest && Date.now() - LAST_SAY.at < 15 * 60000) dest = LAST_SAY.dest; else if (to === config.owner) { if (UPD_UNTIL > Date.now() && updGid()) dest = updGid(); else if (ROUTE_REPLY.until > Date.now() && ROUTE_REPLY.gid) dest = ROUTE_REPLY.gid; else { const txt = typeof r[0] === 'string' ? r[0] : ((r[1] && r[1].caption) || ''); let cat = routes.classify(txt); if ((!cat || cat === 'biz') && aboutTrainee(txt) && !/^\*?(ליד|5 לסגור)/.test(txt.replace(/^[\u200b\s]+/, ''))) cat = 'coach'; if (!cat && !(CHAT_ALS.getStore() || {}).chat) cat = (LAST_AUTO_CAT.cat && Date.now() - LAST_AUTO_CAT.at < 10 * 60000) ? LAST_AUTO_CAT.cat : routes.fallback(txt); if (cat && !(CHAT_ALS.getStore() || {}).chat) LAST_AUTO_CAT = { cat, at: Date.now() }; dest = routes.gidFor(cat) || to } } if (st0.say && to === config.owner) LAST_SAY = { dest, at: Date.now() } } catch (e) { dest = to }
     const body = typeof r[0] === 'string' ? r[0] : ''
     try { if ((to === config.owner || routes.catOf(to)) && !(CHAT_ALS.getStore() || {}).chat) { const tx = body || ((r[1] && r[1].caption) || '') || (r[0] && r[0].pollName ? 'סקר: ' + r[0].pollName : ''); if (tx) { RECENT_AUTO.push({ at: Date.now(), where: routes.catOf(dest) || 'פרטי', text: String(tx).slice(0, 600) }); while (RECENT_AUTO.length > 25) RECENT_AUTO.shift() } } } catch {}
-    return _send(dest, ...r).catch(async (e) => { // 22.11.26: ווטסאפ לפעמים זורק שגיאה אחרי שההודעה כבר יצאה → בודקים לפני שמנסים שוב (אחרת כפילויות)
+    const go = () => _send(dest, ...r).catch(async (e) => { // 22.11.26: ווטסאפ לפעמים זורק שגיאה אחרי שההודעה כבר יצאה → בודקים לפני שמנסים שוב (אחרת כפילויות)
       if (body) { await new Promise((res) => setTimeout(res, 4000)); const hit = OUT_SEEN.find((x) => x.to === dest && x.body === body && Date.now() - x.at < 60000); if (hit) { console.log('[send] error but delivered, not resending'); return hit.msg } }
-      if (dest !== to) { console.error('[routes] group send failed, falling back', e.message); return _send(to, ...r) } throw e }) } } // 5.11.26 מענה בקבוצת העדכונים
+      if (dest !== to) { console.error('[routes] group send failed, falling back', e.message); return _send(to, ...r) } throw e })
+    try { const st1 = CHAT_ALS.getStore() || {}, cg = routes.gidFor('coach') /* 29.11.26: רק הודעות אוטומטיות לקבוצת המתאמנים. תשובה לפקודה של אביאל (chat/say) יוצאת מיד */
+      if (cg && dest === cg && !st1.chat && !st1.say) { if (HOLD_PASS.has(raw0)) HOLD_PASS.delete(raw0)
+        else { const kind = HOLD.classify(raw0, typeof r[0] !== 'string')
+          if (kind !== 'urgent') { if (holdBusy()) { console.log('[hold]', kind, raw0.replace(/\s+/g, ' ').slice(0, 50)); return HOLD.hold(kind, typeof r[0] === 'string' ? body : '', go) } if (kind === 'answer') HOLD.sentAnswer() } } } } catch (e) { console.error('[hold]', e.message) }
+    return go() } } // 5.11.26 מענה בקבוצת העדכונים
 
 // ── פעולות אמיתיות שהמוח מבקש בפורמט מובנה (לא קוד חופשי) ──
 const REM_PATH = path.join(ROOT, 'reminders.json')
@@ -1096,6 +1107,8 @@ async function draftQueueTick0() {
   // 22.11.26 (ההודעה לעומר נדרסה כשנכתבה ישירות לקובץ התור): הוספה מבחוץ = קובץ בתיקיית queue-inbox; רק התהליך הזה כותב ל-draft-queue.json
   try { const dir = path.join(ROOT, 'queue-inbox'); if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) { const fp = path.join(dir, f); try { const x = JSON.parse(fs.readFileSync(fp, 'utf8')); fs.rmSync(fp); if (x && x.id && drafts.get(x.id)) draftQueuePush(x.id, x.text, x.to || config.owner, !!x.front, x.img, x.notBefore, x.keep) } catch (e) { console.error('[dq-inbox]', f, e.message); try { fs.renameSync(fp, fp + '.bad') } catch {} } } } catch (e) {}
   const q = dqLoad(); if (q.cur && drafts.get(q.cur) && Date.now() - (q.curAt || 0) < 15 * 60e3) return // אביאל עוד לא טיפל בנוכחית
+  // 29.11.26: אביאל טיפל בנוכחית (או עברו 15 דק׳) → קודם יוצא מה שחיכה בזמן שהיא הוצגה, בהודעה אחת. הטיוטה הבאה רק בסבב הבא (לא באותה שנייה)
+  if (typeof HOLD !== 'undefined' && HOLD) { if (HOLD.size() && !HOLD.askBusy()) { const n = await HOLD.release((t) => { const m = toWhatsApp(t); HOLD_PASS.add(m); return client.sendMessage(routes.gidFor('coach') || config.owner, m) }); if (n) { console.log('[hold] released', n); return } } if (HOLD.blocked()) return }
   // 22.11.26 (אביאל: "תמשיך לשלוח לי" — נתקע 40 דק׳ על עידן): 15 דקות בלי תגובה → הנוכחית לסוף התור (נשארת פתוחה), וממשיכים
   if (q.cur && drafts.get(q.cur) && q.items.some((x) => x.id !== q.cur && drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore))) { q.items.push({ id: q.cur, text: q.curText, to: q.curTo, again: true, shows: (q.curShows || 1) + 1 }); q.cur = null; dqSave(q) }
   else if (q.cur && drafts.get(q.cur)) return
@@ -1120,8 +1133,11 @@ async function draftQueueTick0() {
       if (it.keep) drafts.touch && drafts.touch(it.id) /* מתוזמנת: 36 השעות נספרות מרגע ההצגה */
       if (!it.again) q.shown++
       const left = q.items.filter((x) => drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore)).length
-      const cap = toWhatsApp(it.text + (left ? `\n\n_(עוד ${left} בתור · *הבא* = לדלג לבינתיים)_` : ''))
+      const edit = typeof drafts.editLine === 'function' ? await drafts.editLine(drafts.get(it.id), (j) => biz.phoneForChat(j)).catch(() => '') : '' // 29.11.26: קישור wa.me עם הנוסח — לערוך ולשלוח מהטלפון
+      const cap = toWhatsApp(it.text + (left ? `\n\n_(עוד ${left} בתור · *הבא* = לדלג לבינתיים)_` : '') + (edit ? '\n\n' + edit : '')) /* הקישור ארוך (עברית מקודדת) — בשורה האחרונה, כדי שהנוסח והאישור יישארו למעלה */
+      if (typeof HOLD_PASS !== 'undefined') HOLD_PASS.add(cap)
       const sent = it.img && fs.existsSync(it.img) ? await client.sendMessage(it.to || config.owner, MessageMedia.fromFilePath(it.img), { caption: cap }) : await client.sendMessage(it.to || config.owner, cap) // 22.11.26: סטורי הוכחה — התמונה עם הטיוטה
+      if (typeof HOLD_PASS !== 'undefined') HOLD_PASS.delete(cap)
       if (sent?.id?._serialized) drafts.setAlertMsgId(it.id, sent.id._serialized)
       offerDraft(it.id); q.cur = it.id; q.curAt = Date.now(); q.curText = it.text; q.curTo = it.to; q.curShows = it.shows || 1; break
     }
@@ -1333,10 +1349,13 @@ async function sendPhotoRecs(name) {
   const weak = (w.weak || []).map((x) => x.mu).filter(Boolean).join(', ')
   // 23.11.26 (אביאל: "לפני/אחרי חודשית"): אם יש 14+ ימים בין התמונה הראשונה לאחרונה — קולאז׳ לאביאל + אופציה לשלוח למתאמן
   let ba = null; try { ba = await require('./tools/ba-card').baCard(name) } catch (e) { console.error('[ba-card]', e.message) }
-  if (ba) await client.sendMessage(config.owner, MessageMedia.fromFilePath(ba.path), { caption: `לפני / אחרי · ${first} · ${ba.gap} ימים` }).catch(() => { ba = null })
-  const text = `*תמונות חדשות · ${name}*\n${(short && short.sum) || String(w.summary || '').split('.')[0]}` + (weak ? `\nחולשות: ${weak}` : '') +
-    `\n\n*מה לשנות בתוכנית:*\n` + recs.map((r, i) => `*${i + 1}* · ${r}`).join('\n') + (ba ? `\n*${recs.length + 1}* · לשלוח ל${first} את הלפני/אחרי לאפליקציה` : '') + `\n\nתענה במספרים שאתה רוצה (למשל 1 3) ואני מעדכן ל${first} את התוכנית. אפשר גם לכתוב לי מה לשנות.`
-  const m = await client.sendMessage(config.owner, toWhatsApp(text)).catch(() => null)
+  const mk = (withBa) => `*תמונות חדשות · ${name}*${withBa ? ` · לפני / אחרי ${ba.gap} ימים` : ''}\n${(short && short.sum) || String(w.summary || '').split('.')[0]}` + (weak ? `\nחולשות: ${weak}` : '') +
+    `\n\n*מה לשנות בתוכנית:*\n` + recs.map((r, i) => `*${i + 1}* · ${r}`).join('\n') + (withBa ? `\n*${recs.length + 1}* · לשלוח ל${first} את הלפני/אחרי לאפליקציה` : '') + `\n\nתענה במספרים שאתה רוצה (למשל 1 3) ואני מעדכן ל${first} את התוכנית. אפשר גם לכתוב לי מה לשנות.`
+  // 29.11.26 (אביאל: "כמה הודעות יחד"): הקולאז׳ וההמלצות בהודעה אחת — ההמלצות הן הכיתוב של התמונה
+  let m = null
+  if (ba && mk(true).length <= 1000) m = await client.sendMessage(config.owner, MessageMedia.fromFilePath(ba.path), { caption: toWhatsApp(mk(true)) }).catch(() => null)
+  if (!m) { if (ba && mk(true).length > 1000) await client.sendMessage(config.owner, MessageMedia.fromFilePath(ba.path), { caption: `לפני / אחרי · ${first} · ${ba.gap} ימים` }).catch(() => { ba = null }); else ba = null
+    m = await client.sendMessage(config.owner, toWhatsApp(mk(!!ba))).catch(() => null) }
   PHOTO_REC = { name, recs: w.recs, short: recs, at: Date.now(), msgId: m && m.id && m.id._serialized, ba: ba && ba.path, baOpt: ba ? recs.length + 1 : 0 }
   return true
 }
@@ -1657,7 +1676,17 @@ const morningAgent = require('./morning-agent')
 // 22.11.26 (אביאל בחר בסקר): תזכורת תוספים, ציון דרך, בדיקה אחרי אימון — טיוטות בתור, רק עם נתונים אמיתיים
 const care = require('./care')
 care.init({ askOnce: askBrainOnce, coachApi, /* 28.11.26: בלי dataOf — ‎?api=data‎ מסמן בשרת 'נכנס/ה לאפליקציה'. נתונים רק מהלוח (dashboardPulse / dashboardPhotoStatus / dashboardStepsGoal) */ planOf: async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null },
-  alertWithDraft, drafts, biz, today: () => ilDay(Date.now()), log: (...a) => console.error(...a) })
+  alertWithDraft, queueFixed: queueFixedDraft, femOf: (ph, n) => advisor.femOf(ph, n), drafts, biz, today: () => ilDay(Date.now()), log: (...a) => console.error(...a) })
+// 29.11.26: טיוטה בנוסח קבוע (בלי מוח) לתור הרגיל — הדרכת התראות / הודעה שלא נקראה. שום דבר לא יוצא למתאמן בלי אישור של אביאל
+async function queueFixedDraft({ who, text, head, yesNo = false }) {
+  const name = who.display || biz.nameOf(who), k = String(name).split(/\s+/)[0]
+  const id = drafts.add({ chat_jid: who.chat_jid, phone: who.phone, name, text })
+  if (yesNo) drafts.setField(id, 'yesNo', true)
+  const top = typeof head === 'function' ? head(id) : `*${name}* (#${id})`
+  const body = yesNo ? top : [top, '', '*ההודעה שאשלח:*', drafts.stripEmoji(text), '', drafts.approvalHint(id, k)].join('\n')
+  draftQueuePush(id, body, config.owner, false)
+  return id
+}
 const careRun = (fn, tag) => async () => { if (!config.owner || !clientReady || !(await biz.bridgeAlive())) return; try { const n = await care[fn](); if (n) console.log('[care]', tag, n) } catch (e) { console.error('[care]', tag, e.message) } }
 setInterval(() => { const f = path.join(ROOT, 'round-now.flag'); if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); careRun('roundAll', 'round')() } }, 60e3) // 26.11.26: סבב הודעות לפי בקשה (מקלוד קוד)
 cron.schedule('30 10 * * 0-5', careRun('suppRefill', 'supp'), { timezone: 'Asia/Jerusalem' })
@@ -1690,6 +1719,8 @@ cron.schedule('45 9 * * 0-5', careRun('lifeEvents', 'ev'), { timezone: 'Asia/Jer
 cron.schedule('0 11 * * 0-5', careRun('notOpened', 'open'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('15 11 * * 0-5', careRun('bloodNag', 'blood'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('30 11 * * 0-5', careRun('photosNag', 'ph'), { timezone: 'Asia/Jerusalem' })
+cron.schedule('20 10 * * 1', careRun('pushFix', 'push'), { timezone: 'Asia/Jerusalem' }) // 29.11.26: שני 10:20 — הוראות לתקן התראות שלא מגיעות (פעם ב-14 יום למתאמן)
+cron.schedule('50 10 * * 0-5', careRun('unreadInbox', 'inbox'), { timezone: 'Asia/Jerusalem' }) // 29.11.26: הודעה באפליקציה שלא נקראה 48 שעות → לשאול אם לשלוח בוואטסאפ
 const coordAgent = require('./coord-agent') // 6.11.26: אירוע / יום בלי מכון מהאפליקציה → 2 הצעות → "אשר שם 1"
 coordAgent.init({ coachApi: (fn, args) => coachApi(fn, args), askBrainOnce, stripEmoji: (x) => drafts.stripEmoji(x), ready: () => !!(config.owner && clientReady), send: (t) => client.sendMessage(updGid() || config.owner, toWhatsApp(drafts.stripEmoji(t).trim())).catch(() => {}) })
 cron.schedule('1-59/3 * * * *', () => coordAgent.scan().catch((e) => console.error('[coord]', e.message)), { timezone: 'Asia/Jerusalem' })
@@ -1859,7 +1890,7 @@ async function recoverMissed() {
 }
 client.on('ready', () => setTimeout(() => recoverMissed().catch((e) => console.error('[recover]', e.message)), 25 * 1000))
 
-function onIncoming(msg) { let priv = false; try { priv = !!(config.owner && chatIdOf(msg) === config.owner && !msg.fromMe) } catch {} return priv ? CHAT_ALS.run({ chat: true }, () => onIncoming0(msg)) : onIncoming0(msg) }
+function onIncoming(msg) { let priv = false; try { priv = !!(config.owner && chatIdOf(msg) === config.owner && !msg.fromMe) } catch {} if (priv && !String(msg.body || '').startsWith(BOT_MARK)) { try { HOLD.ownerWrote() } catch {} } /* 29.11.26: אביאל כתב — שאלה אוטומטית שחיכתה לתשובה כבר לא חוסמת */ return priv ? CHAT_ALS.run({ chat: true }, () => onIncoming0(msg)) : onIncoming0(msg) }
 function onIncoming0(msg) {
   try {
     markSeen(msg)
@@ -2399,6 +2430,7 @@ async function handleDraftCommand(msg, cmd) {
   }
   const it = drafts.get(id)
   if (!it) return say(cmd.ref ? `לא מצאתי תשובה ממתינה ל"${cmd.ref}".` : 'התשובה הזו כבר נשלחה או בוטלה.')
+  if (it.yesNo && cmd.type === 'send' && !cmd.override && (cmd.option || 1) >= 2) cmd = { ...cmd, type: 'cancel' } // 29.11.26: שאלה "*1* כן · *2* לא" (הודעה שלא נקראה) — 2 = לא שולחים, אף פעם לא נוסח 2
 
   if (cmd.type === 'cancel') {
     drafts.remove(id); bump('cancelled')
@@ -2643,6 +2675,9 @@ async function catchUp() {
 }
 setInterval(catchUp, 5 * 60 * 1000)
 client.on('ready', () => setTimeout(catchUp, 90 * 1000))
+// 29.11.26: הודעות שחיכו (hold.js) כשהעוזרת אותחלה — יוצאות בהודעה אחת
+client.on('ready', () => setTimeout(() => { if (!config.owner || !HOLD_LEFT.length) return; const L = HOLD_LEFT.splice(0); console.log('[hold] leftovers', L.length)
+  client.sendMessage(routes.gidFor('coach') || config.owner, toWhatsApp(L.map((x) => String(x.text || '').replace(/^[\u200b\s]+/, '')).filter(Boolean).join('\n\n'))).catch((e) => console.error('[hold] leftovers', e.message)) }, 2 * 60 * 1000))
 // 22.11.26 (אביאל: "תשלח הכל שאוכל להגיב אחד אחד"): requeue-all.json → כל הטיוטות הפתוחות מוצגות מחדש אחת אחת, קודם מי שכתב
 client.on('ready', () => setTimeout(() => { const f = path.join(ROOT, 'requeue-all.json'); if (!fs.existsSync(f)) return; fs.rmSync(f, { force: true })
   const ids = drafts.pendingIds().sort((a, b) => a - b), q = dqLoad(); q.items = q.items.filter((x) => !ids.includes(x.id)); q.cur = null; dqSave(q)

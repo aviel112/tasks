@@ -321,19 +321,56 @@ function renewalText(c, weeks, res) {
   if (c.pace && c.lastMeet) return `${n}, ${weeks} שבועות ביחד והקצב שקבענו היה ${c.pace} ק"ג בשבוע. התהליך שלנו נגמר ב-${end}. אני עובר למבנה של 3 חודשים, כי שם קורה השינוי שנשאר. למי שכבר איתי המחיר נשאר ${price} לחודש במקום ${PRICE_NEW}. ממשיכים?`
   return `${n}, התהליך שלנו נגמר ב-${end}. אני עובר מהחודש הבא למבנה של 3 חודשים, כי זה הזמן שבו באמת רואים את השינוי. למי שכבר איתי המחיר נשאר ${price} לחודש במקום ${PRICE_NEW}. רוצה שנמשיך?`
 }
+/* 29.11.26 (אביאל: "חידוש עם מספרים"): 10 ימים (±1) לפני סוף הליווי — טיוטה לאביאל (לא למתאמן) עם ההתקדמות האמיתית מהכרטיס
+   (משקל מול המטרה, התרגיל שהכי השתפר, מדידה), והצעה להודעה קצרה שנפתחת בהתקדמות ומבקשת לדבר על ההמשך. בלי מחיר.
+   מחליפה את הודעת ה-14 יום (שהייתה עם מחיר): מי שכבר קיבל/ה את ה-14 לא מקבל/ת גם את ה-10, ואחרי ה-10 אין "ממשיכים או עוצרים?" של 7 ימים */
+function renewalStage(daysLeft, sent) { sent = sent || {}
+  if (daysLeft === null || daysLeft === undefined || daysLeft === '') return null
+  const d = Number(daysLeft)
+  if (d <= 0) return 'd0'
+  if (d <= 3) return 'd3'
+  if (d <= 7) return (sent.d10 && !/^skip/.test(String(sent.d10))) ? null : 'd7'
+  if (d >= 9 && d <= 11) return sent.d14 ? null : 'd10'
+  return null }
+const num1 = (x) => Math.round(Number(x) * 10) / 10
+function renewalProgress(card) { card = card || {}; const lines = [], bits = []
+  const w0 = Number(card.first), w1 = Number(card.last), goal = String(card.goal || '')
+  if (w0 > 30 && w1 > 30) { const diff = num1(w1 - w0), cut = /ירידה|חיטוב/.test(goal), bulk = /עלייה|מסה/.test(goal)
+    lines.push(`משקל: ${w0} → ${w1} ק״ג (${diff < 0 ? 'ירד ' + Math.abs(diff) : diff > 0 ? 'עלה ' + diff : 'בלי שינוי'}${goal ? ', המטרה ' + goal : ''})`)
+    if (cut && diff <= -0.5) bits.push('ירדת ' + Math.abs(diff) + ' ק״ג'); else if (bulk && diff >= 0.5) bits.push('עלית ' + diff + ' ק״ג') }
+  const ups = (Array.isArray(card.lifts) ? card.lifts : []).map((l) => ({ ex: String(l.ex || '').replace(/\s*\([^)]*\)\s*$/, ''), f: Number(l.first), b: Number(l.best), n: Number(l.n) || 0 })).filter((l) => l.ex && l.f > 0 && l.b > l.f && l.n >= 2).map((l) => ({ ...l, pct: (l.b - l.f) / l.f })).sort((a, b) => b.pct - a.pct)
+  if (ups.length) { const t = ups[0]; lines.push(`כוח: ${t.ex} ${t.f} → ${t.b} ק״ג${ups.length > 1 ? ` (עלה/תה במשקל ב-${ups.length} תרגילים)` : ''}`); bits.push(`ב${t.ex} עלית מ-${t.f} ל-${t.b} ק״ג`) }
+  const ms = card.measures, rows = (ms && Array.isArray(ms.rows) ? ms.rows : []).filter((r) => r && Array.isArray(r.vals))
+  if (rows.length >= 2) { const a = rows[0], z = rows[rows.length - 1], ch = []
+    ;(ms.labels || []).forEach((lb, i) => { const x = Number(a.vals[i]), y = Number(z.vals[i]); if (x > 0 && y > 0 && x !== y) ch.push({ lb, x, y, d: num1(y - x) }) })
+    const waist = ch.find((c) => /בטן|מותן/.test(c.lb)), best = waist || ch.sort((p, q) => Math.abs(q.d) - Math.abs(p.d))[0]
+    if (best) { lines.push(`מדידה: ${best.lb} ${best.x} → ${best.y} ס״מ (${a.date} מול ${z.date})`); if (/בטן|מותן/.test(best.lb) && best.d < 0) bits.push(`${Math.abs(best.d)} ס״מ פחות בבטן`) } }
+  return { lines, phrase: bits.slice(0, 2).join(', ו') }
+}
+function renewalAsk(c, weeks, prog) { const n = c.name.split(' ')[0], end = c.end ? `${c.end.getDate()}.${c.end.getMonth() + 1}` : 'בקרוב'
+  return `${n}, ${weeks} שבועות ביחד${prog.phrase ? ': ' + prog.phrase : ''}. התהליך שלנו נגמר ב-${end}, ובא לי שנשב רגע על ההמשך. מתי נוח לך לדבר השבוע?` }
 async function renewalsTick() {
   if (!ctx.config.owner || !ctx.isReady() || !inWindow()) return
   const state = loadState(); const { clients } = await readBoard(); let changed = false
+  const tags = (await coachApi('dashboardTagsAll').catch(() => null)) || {} // 29.11.26: משפחה / בדיקה — בלי הודעות חידוש
   for (const c of clients) {
     if (c.status !== 'פעיל' || c.daysLeft === null || !c.phone || !c.end) continue
+    if ((tags[c.name] || []).some((t) => t === 'משפחה' || t === 'בדיקה')) continue
     const st = state.renewals[c.name] || (state.renewals[c.name] = { sent: {}, endKey: null })
     const endKey = c.end.toISOString().slice(0, 10)
     if (st.endKey !== endKey) { st.sent = {}; st.endKey = endKey } // חודש/תאריך חדש = מחזור חדש
-    const stage = c.daysLeft <= 0 ? 'd0' : c.daysLeft <= 3 ? 'd3' : c.daysLeft <= 7 ? 'd7' : c.daysLeft <= 14 ? 'd14' : null /* 5.11.26 אביאל: גם 3 ימים לפני */
+    const stage = renewalStage(c.daysLeft, st.sent) /* 5.11.26 אביאל: גם 3 ימים לפני. 29.11.26: 14 → 10 עם מספרים, בלי מחיר */
+    if (c.daysLeft <= 7 && c.daysLeft > 3 && !stage && !st.sent.d7) { st.sent.d7 = 'skip-d10'; changed = true; continue } // כבר קיבל/ה את הודעת ה-10 — לא שואלים שוב אחרי 3 ימים
     if (!stage || st.sent[stage]) continue
     if (c.balance > 500 && stage !== 'd0') { st.sent[stage] = 'skip-balance'; changed = true; await sayU(`*${c.name.split(' ')[0]} מסיים בעוד ${c.daysLeft} ימים*\nיתרה פתוחה ${c.balance} ₪. קודם התשלום, אחר כך החידוש.`); continue }
     const weeks = c.start ? Math.max(1, Math.round((Date.now() - c.start.getTime()) / (7 * DAY))) : 4
     const n = c.name.split(' ')[0]
+    if (stage === 'd10') { // 29.11.26: טיוטה לאביאל עם ההתקדמות + הצעה להודעה
+      const card = await coachApi('dashboardClientCard', [c.name]).catch(() => null), prog = renewalProgress(card), text = renewalAsk(c, weeks, prog)
+      const did = await makeDraft(c.phone, c.name, text, { kind: 'renewal', name: c.name, stage })
+      st.sent[stage] = new Date().toISOString(); changed = true
+      await queueU(did, `*${n}: חידוש בעוד ${c.daysLeft} ימים* (#${did})\n` + (prog.lines.length ? '*מה השתנה:*\n' + prog.lines.join('\n') : 'אין מספיק נתונים בכרטיס להתקדמות.') + `\n\n*ההודעה שאשלח:*\n${text}\n\n${hintU(n)}`)
+      continue }
     let res14 = ''; if (stage === 'd14') { try { res14 = await renewalResults(c) } catch (e) { console.error('[renewal-results]', e.message) } }
     const text = stage === 'd14' ? renewalText(c, weeks, res14)
       : stage === 'd7' ? `${n}, עוד שבוע התהליך נגמר. ממשיכים או עוצרים? שתי התשובות בסדר, רק שאדע כדי לשמור לך מקום.`
@@ -728,7 +765,7 @@ async function integrityTick() {
 const BOTS = {
   leads: { name: 'סוגר לידים', what: 'פתיחה + רצף 24ש׳/72ש׳/7י/21י לכל ליד עם טלפון', every: 'כל 2 דק׳ (9:00–21:00)', fn: () => leadCloserTick() },
   daily: { name: '5 לסגור היום', what: 'רשימת הלידים החמים לבוקר', every: '9:05', fn: () => dailyCloseList() },
-  renewals: { name: 'חידושים', what: '14 / 7 / 0 ימים לסוף התהליך', every: 'כל שעה', fn: () => renewalsTick() },
+  renewals: { name: 'חידושים', what: '10 (עם ההתקדמות) / 7 / 3 / 0 ימים לסוף התהליך', every: 'כל שעה', fn: () => renewalsTick() },
   proof: { name: 'אוסף הוכחות', what: 'יום 28 / 56 / 84: תמונה + שורתיים', every: 'כל שעה', fn: () => proofTick() },
   referral: { name: 'מפנה חברים', what: 'שבוע 6 למי שבקצב', every: 'כל שעה', fn: () => referralTick() },
   brief: { name: 'תדריך לפני שיחה', what: 'שעה לפני "שיחת היכרות" ביומן: מי, מאיפה, מה אמר, 3 שאלות', every: 'כל 15 דק׳', fn: () => callBriefTick() },
@@ -834,4 +871,4 @@ function install(c) {
 
 const nudgeBatchInfo = () => { try { return loadState().nudgeBatch || null } catch (e) { return null } }
 const nudgeBatchIds = () => { try { const b = loadState().nudgeBatch; return b && Date.now() - Date.parse(b.at) < 36 * 3600e3 ? b.ids : [] } catch (e) { return [] } }
-module.exports = { femOf, nudgeBatchInfo, nudgeBatchIds, askApproval, install, onDraftSent, registerLead, parseCloseCommand, handleCloseCommand, parseBotCommand, handleBotCommand, botsStatus, botsText, setBotEnabled, run, BOTS, dailyCloseList, ceoReport, readBoard, leadCloserTick, renewalsTick, proofTick, referralTick, callBriefTick, paymentTick, nudgeTick, reviewTick, storyTick }
+module.exports = { renewalStage, renewalProgress, renewalAsk, femOf, nudgeBatchInfo, nudgeBatchIds, askApproval, install, onDraftSent, registerLead, parseCloseCommand, handleCloseCommand, parseBotCommand, handleBotCommand, botsStatus, botsText, setBotEnabled, run, BOTS, dailyCloseList, ceoReport, readBoard, leadCloserTick, renewalsTick, proofTick, referralTick, callBriefTick, paymentTick, nudgeTick, reviewTick, storyTick }

@@ -259,6 +259,59 @@ async function roundAll({ max = 12 } = {}) {
   return made
 }
 
+// ===== 29.11.26 (אביאל): התראות שלא מגיעות — פעם בשבוע (שני בבוקר) טיוטה אחת לכל מתאמן/ת שאפשר לתקן אצלו/ה, עם ההוראות המדויקות.
+// pushWhy מהלוח (dashboardList → seen.pushWhy). רק מצבים שהמתאמן/ת יכול/ה לתקן לבד. פעם ב-14 יום לכל היותר, ורק כל עוד אותה תקלה נשארת
+// (תוקן = שקט; תקלה אחרת = הוראות חדשות, עדיין לא לפני 14 יום). הנוסח קבוע בקוד, ניטרלי מגדרית (פותחים / לוחצים), בלי אימוג'י
+const PUSH_FIX = {
+  noinst: (n, link) => `${n}, ההודעות שלי מהאפליקציה לא מגיעות אליך כי היא פתוחה בדפדפן ולא מותקנת. פותחים את הקישור בספארי${link ? ` (${link})` : ''}, לוחצים על כפתור השיתוף למטה, ואז "הוספה למסך הבית". מעכשיו נכנסים רק מהאייקון. הסתדר?`,
+  wa: (n, link) => `${n}, האפליקציה נפתחה אצלך מתוך הוואטסאפ, ומשם ההודעות שלי לא מגיעות. פותחים את הקישור בספארי (באנדרואיד: בכרום)${link ? `: ${link}` : ''}, ושם מוסיפים למסך הבית ונכנסים רק מהאייקון. הסתדר?`,
+  ig: (n, link) => `${n}, האפליקציה נפתחה אצלך מתוך האינסטגרם, ומשם ההודעות שלי לא מגיעות. פותחים את הקישור בספארי (באנדרואיד: בכרום)${link ? `: ${link}` : ''}, ושם מוסיפים למסך הבית ונכנסים רק מהאייקון. הסתדר?`,
+  ask: (n) => `${n}, ההודעות שלי מהאפליקציה עוד לא מופעלות אצלך. נכנסים לאפליקציה מהאייקון, ובמסך הבית יש כרטיס "לקבל ממני הודעות?". לוחצים "הפעלה" ומאשרים. ככה מגיעות ממני הודעות וגם סוף מנוחה באימון. הסתדר?`,
+  dead: (n) => `${n}, ההודעות שלי מהאפליקציה הפסיקו להגיע לטלפון שלך. מספיק לפתוח את האפליקציה מהאייקון פעם אחת, ואם מופיע הכרטיס "לקבל ממני הודעות?" לוחצים "הפעלה". הסתדר?`,
+  denied: (n) => `${n}, ההודעות של האפליקציה חסומות אצלך בטלפון. באייפון: הגדרות ← התראות ← האפליקציה עם השם שלי ← לאפשר התראות. באנדרואיד: לחיצה ארוכה על האייקון ← פרטי אפליקציה ← התראות. אחר כך פותחים אותה פעם אחת. הסתדר?`,
+}
+const PUSH_WHY_HE = { noinst: 'האפליקציה לא מותקנת על מסך הבית', wa: 'נפתחה מתוך וואטסאפ', ig: 'נפתחה מתוך אינסטגרם', ask: 'עוד לא אישר/ה התראות', dead: 'ההתראות הפסיקו להגיע', denied: 'התראות חסומות בטלפון' }
+async function pushFix() {
+  if (!D.queueFixed) return 0
+  const st = load(); st.push = st.push || {}; const today = D.today(); let made = 0
+  for (const c of await people()) {
+    const sn = c.seen || {}, why = String(sn.pushWhy || ''); if (!PUSH_FIX[why] || sn.mute) continue // unknown / on / oldios / nosup — אין מה לתקן
+    const rec = st.push[c.name]; if (rec && days(rec.at, today) < 14) continue
+    const who = await whoOf(c); if (busyWith(who)) continue
+    const link = /noinst|wa|ig/.test(why) ? await D.coachApi('dashboardAppLink', [c.name]).then((r) => r && r.link).catch(() => '') : ''
+    const text = PUSH_FIX[why](first(c.name), link)
+    const id = await D.queueFixed({ who, text, head: (id) => `*${c.name}: התראות לא מגיעות* (#${id})\n${PUSH_WHY_HE[why]}${sn.pushAt ? ` (נבדק ${sn.pushAt.slice(8, 10)}.${sn.pushAt.slice(5, 7)})` : ''}` }).catch((e) => { D.log('[care-push]', c.name, e.message); return null })
+    if (id) { st.push[c.name] = { why, at: today }; made++; save(st) }
+  }
+  return made
+}
+
+// ===== 29.11.26 (אביאל): הודעה שלו באפליקציה שלא נקראה 48 שעות → שואלים פעם אחת אם לשלוח אותה גם בוואטסאפ.
+// השאלה היא הטיוטה עצמה: *1* = שולחים את ההודעה כמו שהיא (אישור של אביאל), *2* = לא. פעם אחת לכל הודעה.
+// רק הודעות שאביאל כתב (לא תזכורות אוטומטיות של האפליקציה), בלי קולית/תמונה, ורק מאז שהאפליקציה מדווחת "נקרא" (29.11.26)
+const COACH_INBOX = /^(הודעה מאביאל|סיכום הפגישה שלנו|אביאל על הסרטון שלך)$/
+const READ_SINCE = '2026-11-29T00:00:00Z'
+async function unreadInbox() {
+  if (!D.queueFixed) return 0
+  const st = load(); st.inbox = st.inbox || {}; let made = 0; const now = D.now ? D.now() : Date.now()
+  for (const c of await people()) {
+    const card = await D.coachApi('dashboardClientCard', [c.name]).catch(() => null), ib = card && card.inbox
+    if (!ib || !ib.at || ib.readAt || ib.voice || ib.img || !String(ib.body || '').trim() || !COACH_INBOX.test(String(ib.title || '').trim())) continue
+    if (String(ib.at) < READ_SINCE || now - Date.parse(ib.at) < 48 * 3600e3 || now - Date.parse(ib.at) > 10 * 864e5) continue
+    const k = c.name + '|' + ib.at; if (st.inbox[k]) continue
+    const who = await whoOf(c); if (busyWith(who)) continue
+    const fem = D.femOf ? await D.femOf(who.phone, c.name).catch(() => null) : null, g = card && /אישה|נקבה/.test(card.gender || '') ? true : card && /גבר|זכר/.test(card.gender || '') ? false : fem
+    const read = g === true ? 'קראה' : g === false ? 'קרא' : 'קרא/ה', him = g === true ? 'לה' : g === false ? 'לו' : 'לו/ה'
+    const dt = new Date(ib.at).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric' })
+    const body = String(ib.body).trim().slice(0, 1200)
+    const id = await D.queueFixed({ who, text: body, yesNo: true, head: (id) => `*${first(c.name)}* עוד לא ${read} את ההודעה מ-${dt}: "${String(ib.title).trim()}". לשלוח ${him} בוואטסאפ? *1* כן · *2* לא (#${id})\n\n` + body.split('\n').map((l) => '> ' + l).join('\n') }).catch((e) => { D.log('[care-inbox]', c.name, e.message); return null })
+    st.inbox[k] = today0(); save(st) // פעם אחת לכל הודעה — גם אם לא נוצרה טיוטה
+    if (id) made++
+  }
+  return made
+}
+const today0 = () => (D && D.today ? D.today() : new Date().toISOString().slice(0, 10))
+
 // ===== 26.11.26 (אביאל בחר: "סיכום בוקר כללי על כל המתאמנים, 2 שורות, נוח לקרוא" + תשלומים וחידושים + מי נעלם) =====
 // רק לאביאל. שורה 1: השבוע + פגישות היום. שורה 2: מי נעלם. שורה 3 (אם יש): תשלומים/חידושים ב-3 הימים הקרובים.
 // תשלומים פנימיים: brain/payments.json [{name, date, amount, note}] — לא נשלחים למתאמן לעולם
@@ -266,7 +319,7 @@ const PAY = path.join(__dirname, 'brain', 'payments.json')
 async function morningBrief() {
   const today = D.today(), ddmm = (d) => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
   const list = (await D.coachApi('dashboardList')) || {}, act = await people(), L = {}; (list.clients || []).forEach((x) => { L[x.name] = x })
-  let trained = 0, weighed = 0; const gone = [], meets = [], pays = []
+  let trained = 0, weighed = 0; const gone = [], meets = [], pays = [], lowP = [], offK = []
   for (const c of act) {
     const x = L[c.name] || c, fn = first(c.name)
     const [wf, card] = await Promise.all([D.coachApi('dashboardWeekFacts', [c.name]).catch(() => null), D.coachApi('dashboardClientCard', [c.name]).catch(() => null)])
@@ -278,6 +331,9 @@ async function morningBrief() {
     else if (noW != null && noW >= 3 && noW < 60) gone.push(`${fn} (${noW} ימים בלי שקילה)`)
     if (x.nextMeeting === today) meets.push(fn + (x.meetingTime ? ' ' + x.meetingTime : ''))
     const m = card && card.monthly; if (m && m.on && m.due) { const dd = days(today, String(m.due).slice(0, 10)); if (dd >= 0 && dd <= 3) pays.push(`${fn} ${m.price ? m.price + ' ₪ ' : ''}${dd ? 'ב־' + ddmm(String(m.due).slice(0, 10)) : 'היום'}`) }
+    { const fw = card && card.food && card.food.week, mc = card && card.track && card.track.macros // 29.11.26: ממוצע 7 ימים מול היעד (רק בראשון)
+      if (fw && +fw.days >= 3 && mc) { if (+mc.p > 0 && fw.p != null && +fw.p < 0.8 * mc.p) lowP.push(`${fn} (${Math.round(fw.p)} מתוך ${Math.round(mc.p)})`)
+        if (+mc.k > 0 && fw.k != null && Math.abs(+fw.k - mc.k) > 0.15 * mc.k) offK.push(`${fn} (${Math.round(fw.k).toLocaleString('he-IL')} מתוך ${Math.round(mc.k).toLocaleString('he-IL')})`) } }
     if (x.daysLeft !== '' && x.daysLeft != null && +x.daysLeft >= 0 && +x.daysLeft <= 3) pays.push(`${fn}: הליווי נגמר ${+x.daysLeft ? 'בעוד ' + x.daysLeft + ' ימים' : 'היום'}`)
   }
   try { for (const p of JSON.parse(fs.readFileSync(PAY, 'utf8'))) { const dd = days(today, p.date); if (dd >= 0 && dd <= 3 && !pays.some((x) => x.startsWith(first(p.name) + ' '))) pays.push(`${first(p.name)} ${p.amount ? p.amount + ' ₪ ' : ''}${dd ? 'ב־' + ddmm(p.date) : 'היום'}`) } } catch {}
@@ -286,7 +342,8 @@ async function morningBrief() {
   const lines = [`*בוקר מתאמנים · יום ${dn} ${ddmm(today)}*`, l1 + (meets.length ? ` היום פגישה עם ${meets.join(', ')}.` : ''),
     gone.length ? `נעלמו: ${gone.join(', ')}.` : 'אף אחד לא נעלם.']
   if (pays.length) lines.push(`תשלומים וחידושים: ${pays.join(', ')}.`)
+  if (dow === 0 && (lowP.length || offK.length)) lines.push([lowP.length ? `חלבון נמוך: ${lowP.join(', ')}` : '', offK.length ? `קלוריות רחוקות מהיעד: ${offK.join(', ')}` : ''].filter(Boolean).join(' · ') + '.') // 29.11.26: ממוצע 7 ימים, רק בראשון
   return lines.join('\n')
 }
 
-module.exports = { morningBrief, roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }
+module.exports = { pushFix, unreadInbox, PUSH_FIX, morningBrief, roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }

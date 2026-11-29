@@ -280,4 +280,15 @@ function updateText(id, text) { const d = load(); if (d.items[id]) { d.items[id]
 // 23.11.26: טענות השוואה ("שיא", "הכי נמוך", "לראשונה") שלא מופיעות במקורות → שורת "לבדוק"
 const CLAIM_RE = /שיא|הכי נמוך|הכי גבוה|נמוך ביותר|גבוה ביותר|לראשונה|אף פעם|בפעם הראשונה|(?:קילו|ק"ג|ק״ג|גרם) ביום/g
 function unverifiedClaims(text, src) { const s0 = String(src || ''); return [...new Set((String(text || '').match(CLAIM_RE) || []).map((w) => w.trim()))].filter((w) => w && !s0.includes(w)) }
-module.exports = { unverifiedClaims, sentFor, setField, unverifiedTimes, unverifiedNumbers, numbersIn, touch, pendingForPerson, variablePrompt, stableSystem, revokeSent, findSent, recentSent, STYLE, DATA_FENCE, updateText, setBatch, batchedIds, clearBatch, parseCommands, QUALITY_CHECK, latestId, pendingForChat, resolveRef, buildPrompt, DATA_FENCE, STYLE, DRAFT_FORMAT, stripEmoji, splitBrainDraft, add, setAlertMsgId, get, findByAlert, remove, pendingIds, sendToClient, parseCommand, approvalHint }
+// 29.11.26 (אביאל: "אם אני רוצה לערוך הודעה בוואטסאפ שלך זה לא עובד טוב"): שורה אחת בכל טיוטה עם קישור wa.me —
+// לחיצה פותחת את הצ'אט עם המתאמן והנוסח כבר כתוב, עורכים ושולחים. dropAnsweredDrafts מוחק את הטיוטה כשרואה שענה בעצמו
+const waPhone = (raw) => { let d = String(raw || '').replace(/\D/g, ''); if (d.startsWith('972')) return d.length >= 11 && d.length <= 13 ? d : ''; if (d.startsWith('0')) { d = d.slice(1); return /^5\d{8}$/.test(d) ? '972' + d : '' } if (/^5\d{8}$/.test(d)) return '972' + d; return d.length >= 10 && d.length <= 15 ? d : '' }
+function editLink(phone, text) { const p = waPhone(phone), t = stripEmoji(text); return p && t ? `https://wa.me/${p}?text=${encodeURIComponent(t)}` : '' }
+async function editLine(d, phoneForChat) {
+  if (!d || !d.text) return ''
+  let ph = waPhone(d.phone) ? d.phone : ''
+  if (!ph && d.chat_jid && /@s\.whatsapp\.net$/.test(d.chat_jid)) ph = d.chat_jid.split('@')[0]
+  if (!ph && d.chat_jid && /@lid$/.test(d.chat_jid) && phoneForChat) ph = await Promise.resolve(phoneForChat(d.chat_jid)).catch(() => '') // רק צ'אט lid — הטלפון ממפת הגשר
+  const u = editLink(ph, d.text); return u ? 'לערוך ולשלוח בעצמך: ' + u : ''
+}
+module.exports = { editLink, editLine, waPhone, unverifiedClaims, sentFor, setField, unverifiedTimes, unverifiedNumbers, numbersIn, touch, pendingForPerson, variablePrompt, stableSystem, revokeSent, findSent, recentSent, STYLE, DATA_FENCE, updateText, setBatch, batchedIds, clearBatch, parseCommands, QUALITY_CHECK, latestId, pendingForChat, resolveRef, buildPrompt, DATA_FENCE, STYLE, DRAFT_FORMAT, stripEmoji, splitBrainDraft, add, setAlertMsgId, get, findByAlert, remove, pendingIds, sendToClient, parseCommand, approvalHint }
