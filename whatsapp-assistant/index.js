@@ -494,6 +494,7 @@ async function alertWithDraft({ title, who, situation, extraRules = '', headline
     if (ls) { const after = await biz.inboundSince(who.chat_jid, ls.at).catch(() => null); if (after) streak = after.map((r) => String(r.content || '')).filter(Boolean) } }
   const saidFull = noQuote ? '' : (streak.length ? streak.join('\n') : String(who.content || '')).trim().slice(0, 500) // 22.11.26: הודעה יזומה (סיכום שבוע) — בלי ציטוט של צ'יט-צ'ט ישן
   const said = saidFull.replace(/\s+/g, ' ').slice(0, 160)
+  if (parsed && String(who.content || '').trim() && !hold) for (const o of drafts.pendingForPerson(who.chat_jid, who.phone)) { if (o.clientText && !o.keep) { drafts.remove(o.id); console.log('[draft] superseded by newer message:', name, '#' + o.id) } } // 29.11.26: המתאמן כתב שוב — הטיוטה הקודמת אליו התיישנה, נשארת רק אחת (היו 3 לעידן)
   const id = parsed ? drafts.add({ chat_jid: who.chat_jid, phone: who.phone, name, alias: heb, text: parsed.draft, alt: parsed.alt, alt2: parsed.alt2 || '', clientText: saidFull, risk: parsed.risk }) : null
   // שגרתי → נכנס לסבב הבא (12/16/20) במקום להקפיץ עכשיו
   if (false && id && batchable && parsed.risk === 'low') { // 22.11.26: בוטל — גם שגרתיות עוברות בתור אחת אחת
@@ -511,7 +512,7 @@ async function alertWithDraft({ title, who, situation, extraRules = '', headline
   if (clm.length) console.log('[guard] claims', name, JSON.stringify(clm))
   if (unv.length) console.log('[guard] unverified', name, JSON.stringify(unv))
   if (parsed && autoSend.eligible({ risk: parsed.risk, clientText: saidFull, draft: parsed.draft, initiated: hold || noQuote || !String(who.content || '').trim(), flagged: unv.length + clm.length })) console.log('[auto-candidate]', name, '|', JSON.stringify(saidFull.slice(0, 80)), '→', JSON.stringify(parsed.draft)) // מצב צל: רק רושמים, לא שולחים
-  const quoteBlock = saidFull ? (saidFull.length > 220 ? saidFull.slice(0, 220) + '…' : saidFull).split('\n').slice(0, 3).map((l) => '> ' + l).join('\n') : '' // 29.11.26: ציטוט קצר — עד 3 שורות
+  const quoteBlock = saidFull ? saidFull.split('\n').filter(Boolean).slice(-2).map((l) => '> ' + (l.length > 110 ? l.slice(0, 110) + '…' : l)).join('\n') : '' // 29.11.26: ציטוט קצר — עד 3 שורות
   const head = headline ? `*${shown}* ${headline}` : `*${shown}* כתב${parsed && parsed.risk === 'low' ? ' (שגרתי)' : parsed ? ' (לבדוק)' : ''}:`
   const lines = parsed
     ? [head, quoteBlock, '', parsed.alt ? '*1.*' : '*התשובה שאשלח:*', parsed.draft, ...(parsed.alt ? ['', '*2.*', parsed.alt] : []), ...(unvLine ? ['', unvLine] : []), ...(clmLine ? [clmLine] : []), '', drafts.approvalHint(id, heb || name, !!parsed.alt, !!parsed.alt2)]
@@ -2166,6 +2167,9 @@ function onIncoming0(msg) {
     { const mq0 = msg.hasQuotedMsg && config.owner && cid === config.owner && mealRelay.qidByStanza(msg._data && msg._data.quotedStanzaID) // 18.11.26: "כן"/תיקון על הודעת ארוחה — לפני הטיוטות
       if (mq0) { queue = queue.then(() => mealRelay.fix(mq0, text)).catch((e) => { console.error('[meal-fix]', e); client.sendMessage(config.owner, toWhatsApp('התיקון לארוחה לא עבר: ' + String(e.message || e).slice(0, 120))).catch(() => {}) }); return } }
     if (config.owner && cid === config.owner && OWN_WAIT && Date.now() - OWN_WAIT.at < 20 * 60e3 && drafts.get(OWN_WAIT.id) && !msg.hasQuotedMsg && String(text || '').trim() && !drafts.parseCommand(text)) { // 29.11.26: התשובה שלו אחרי *3*
+      if (msg._fromVoice) { const vId = OWN_WAIT.id, vIt = drafts.get(vId), vTxt = drafts.stripEmoji(String(text).trim()); OWN_WAIT = null // 29.11.26: הקלטה אחרי *3* — תמלול יכול לטעות, אז מציגים ורק *1* שולח
+        drafts.updateText(vId, vTxt); const d2 = drafts.get(vId); if (d2) { drafts.setField && drafts.setField(vId, 'alt', ''); drafts.setField && drafts.setField(vId, 'alt2', '') }
+        client.sendMessage(config.owner, toWhatsApp(`*ל${vIt.alias || String(vIt.name).split(' ')[0]}, מההקלטה שלך:*\n${vTxt}\n\n*1* שולחים · *3* לתקן · *4* הבא, לא שולחים`)).then((m) => { if (m?.id?._serialized) drafts.setAlertMsgId(vId, m.id._serialized); offerDraft(vId) }).catch(console.error); return }
       const ownId = OWN_WAIT.id; OWN_WAIT = null; queue = queue.then(() => handleDraftCommand(msg, { type: 'send', ref: String(ownId), force: false, override: String(text).replace(/\u200b/g, '').trim() })).catch((e) => console.error('[draft-own]', e)); return }
     if (config.owner && cid === config.owner && /^סבב הודעות$/.test(String(text || '').trim())) { msg.reply(toWhatsApp('מכין. עובר על כל המתאמנים הפעילים, ומי שיש סיבה עניינית לכתוב לו נכנס לתור, אחד אחד.')).catch(() => {}); careRun('roundAll', 'round')(); return } // 26.11.26
     if (config.owner && cid === config.owner && stopCmdMatch(msg, text)) { queue = queue.then(() => stopCommand(msg, text)).catch((e) => console.error('[stops-cmd]', e)); return } // 26.11.26
@@ -2350,9 +2354,9 @@ async function reviseDraft(id, instruction) {
 
 // 22.11.26: מספרים במילים בתחילת פקודה קולית ("אחת אודליה" → "1 אודליה"), נקודה בסוף מהתמלול יורדת
 function spokenToCommand(t) {
-  const W = { 'אחת': '1', 'אחד': '1', 'שתיים': '2', 'שניים': '2', 'שתים': '2', 'שלוש': '3', 'שלושה': '3' }
+  const W = { 'אחת': '1', 'אחד': '1', 'שתיים': '2', 'שניים': '2', 'שתים': '2', 'שלוש': '3', 'שלושה': '3', 'ארבע': '4', 'ארבעה': '4' }
   let s = String(t || '').trim().replace(/[.!?,]+$/, '').replace(/\s+/g, ' ')
-  s = s.replace(/^(כן |ערוך )?(אחת|אחד|שתיים|שניים|שתים|שלוש|שלושה)(?= |$)/, (m, pre, w) => (pre || '') + W[w])
+  s = s.replace(/^(כן |ערוך )?(אחת|אחד|שתיים|שניים|שתים|שלוש|שלושה|ארבע|ארבעה)(?= |$)/, (m, pre, w) => (pre || '') + W[w])
   s = s.replace(/ (אחת|אחד|שתיים|שניים|שתים|שלוש|שלושה)$/, (m, w) => ' ' + W[w])
   return s
 }
@@ -2378,7 +2382,7 @@ async function handleVoice(msg) {
     const said = spokenToCommand(text)
     await msg.reply(toWhatsApp('_שמעתי:_ "' + said.slice(0, 300) + '"')).catch(() => {})
     // 22.11.26 (אביאל: "פקודות בקול"): ההקלטה עוברת באותו מסלול כמו הודעה כתובה — פקודות טיוטה, "הבא", "חידושים", פקודות מאמן
-    const pm = Object.create(msg); Object.defineProperties(pm, { body: { value: said }, type: { value: 'chat' }, hasMedia: { value: false } })
+    const pm = Object.create(msg); Object.defineProperties(pm, { body: { value: OWN_WAIT ? String(text).trim() : said }, type: { value: 'chat' }, hasMedia: { value: false }, _fromVoice: { value: true } }) // 29.11.26: אחרי *3* — התמלול המלא, לא פקודה
     onIncoming(pm)
   } catch (e) {
     console.error('[voice]', e.message)
