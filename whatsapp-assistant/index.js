@@ -20,6 +20,9 @@ const transcripts = require('./transcripts')
 const promisesMod = require('./promises')
 const api = require('./api')
 const { buildWeeklyScripts } = require('./weekly-scripts')
+const morning = require('./morning') // 29.11.26: הודעת בוקר אחת לכל קבוצה (08:30 א'–ו') + "פתוח להיום" בערב
+// היום (שעון ישראל) ההודעות הנפרדות של הבוקר מאוחדות? (בלי ilNow — מוגדר נמוך יותר בקובץ)
+const MORNING_MERGED = () => { try { return morning.merged(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' }).format(new Date()))) } catch (e) { return false } }
 const advisor = require('./advisor-bots') // בוטי היועץ: סוגר לידים, חידושים, הוכחות, הפניות, "נסגר", דוח מנכ"ל (22.10.26)
 const { loadRequests, saveRequests, parseRequestMessage } = require('./recipe-requests')
 
@@ -1394,7 +1397,7 @@ const diaryWatch = require('./diary-watch')({ client, config, coachApi, toWhatsA
 cron.schedule('30 22 * * *', () => diaryWatch.run(), { timezone: 'Asia/Jerusalem' })
 // 19.11.26 (אביאל): ניתוח בדיקות דם מחכה ל"כן" שלו לפני שהמתאמן רואה; "מי בלי בדיקות" = רשימה
 const bloodGate = require('./blood-gate')({ client, config, coachApi, toWhatsApp, ready: () => clientReady })
-cron.schedule('10 9-21 * * *', () => bloodGate.remind(), { timezone: 'Asia/Jerusalem' }) // 20.11.26: תזכורת אחת על אישור שמחכה יותר מיום
+cron.schedule('10 9-21 * * *', () => { if (ilNow().mins < 10 * 60 && MORNING_MERGED()) return; bloodGate.remind() }, { timezone: 'Asia/Jerusalem' }) /* 29.11.26: 9:10 נכנס להודעת הבוקר המאוחדת */ // 20.11.26: תזכורת אחת על אישור שמחכה יותר מיום
 // 20.11.26 (אביאל): 12 שבועות על אותה תוכנית → 3 הצעות לשינוי לפי המתאמן/ת, פעם אחת לכל תוכנית
 const progRefresh = require('./prog-refresh')({ client, config, coachApi, toWhatsApp, askBrainOnce, remember: (sent, entry) => bloodGate.rememberAny(sent, entry), stripEmoji: (t) => drafts.stripEmoji(t), ready: () => clientReady })
 cron.schedule('30 9 * * *', () => progRefresh.run(), { timezone: 'Asia/Jerusalem' })
@@ -1430,7 +1433,7 @@ async function paceReport() {
   if (!config.owner || !clientReady) return; markRan('pace')
   try { const msg = paceMsg(await coachApi('dashboardPulse')); if (msg) await client.sendMessage(config.owner, toWhatsApp(drafts.stripEmoji(msg))).catch(() => {}) } catch (e) { console.error('paceReport', e.message) }
 }
-cron.schedule('20 8 * * 0', paceReport, { timezone: 'Asia/Jerusalem' })
+cron.schedule('20 8 * * 0', () => { if (!MORNING_MERGED()) paceReport() }, { timezone: 'Asia/Jerusalem' }) // 29.11.26: בהודעת הבוקר המאוחדת
 // ── מתאמן שלא מתאמן (16.11.26, אביאל): כל בוקר 10:05. סף ימים בלי אימון לפי מספר האימונים בתוכנית: 3 בשבוע = 3 ימים, 5 בשבוע = 2 ימים ──
 const TRAIN_GAP_PATH = path.join(ROOT, 'train-gap-state.json')
 const APP_EXEC = 'https://script.google.com/macros/s/AKfycbxSkxJJ1ODs067IOfDkuosXzKX-pVi2W7uTcWKAS-7YFuh8PW9mrjSS8bNC4SaiRTkP/exec'
@@ -1462,14 +1465,14 @@ async function trainGapReport(dry) {
     const hits = await trainGapFind(coachApi, async (t) => { const r = await fetch(APP_EXEC + '?api=plan&t=' + encodeURIComponent(t)); const j = await r.json(); return j && j.ok ? j.r : null }, today)
     let st = {}; try { st = JSON.parse(fs.readFileSync(TRAIN_GAP_PATH, 'utf8')) } catch {}
     const fresh = hits.filter((h) => { const k = st[h.name]; return !k || k.last !== h.last || Date.now() - Date.parse(k.at) > 5 * 864e5 })
-    if (dry) return { hits, fresh }
-    if (!fresh.length) return
     const lines = fresh.map((h) => h.name.split(' ')[0] + ': ' + (h.never ? 'עוד לא התאמן/ה' : h.missed + ' ימים בלי אימון, אימון אחרון ' + h.last.slice(8, 10) + '/' + h.last.slice(5, 7)) + ' (בתוכנית ' + h.days + ' בשבוע)')
+    if (dry) return { hits, fresh, lines, commit: () => { let s2 = {}; try { s2 = JSON.parse(fs.readFileSync(TRAIN_GAP_PATH, 'utf8')) } catch {} fresh.forEach((h) => { s2[h.name] = { last: h.last, at: new Date().toISOString() } }); fs.writeFileSync(TRAIN_GAP_PATH, JSON.stringify(s2)) } } // 29.11.26: להודעת הבוקר המאוחדת
+    if (!fresh.length) return
     await client.sendMessage(config.owner, toWhatsApp(drafts.stripEmoji('*לא התאמנו*\n' + lines.join('\n') + '\nהודעה מוכנה בכרטיס של כל אחד בלוח.'))).catch(() => {})
     fresh.forEach((h) => { st[h.name] = { last: h.last, at: new Date().toISOString() } }); fs.writeFileSync(TRAIN_GAP_PATH, JSON.stringify(st))
   } catch (e) { console.error('trainGapReport', e.message) }
 }
-cron.schedule('5 10 * * *', () => trainGapReport(), { timezone: 'Asia/Jerusalem' })
+cron.schedule('5 10 * * *', () => { if (!MORNING_MERGED()) trainGapReport() }, { timezone: 'Asia/Jerusalem' }) // 29.11.26: א'–ו' בהודעת הבוקר המאוחדת
 
 // 16.11.26: פגישה חודשית עם כל מתאמן. בבוקר של הפגישה (ויומיים לפניה) תזכורת לאביאל; אם עברה בלי שנרשמה, תזכורת אחת נוספת
 const MEET_DUE_PATH = path.join(__dirname, 'meet-due-state.json')
@@ -1489,15 +1492,15 @@ async function meetDueReport(dry) {
     let st = {}; try { st = JSON.parse(fs.readFileSync(MEET_DUE_PATH, 'utf8')) } catch {}
     const key = (h) => h.name + '|' + h.date + '|' + (h.d > 0 ? 'soon' : h.d === 0 ? 'today' : 'late')
     const fresh = hits.filter((h) => !st[key(h)])
-    if (dry) return { hits, fresh }
-    if (!fresh.length) return
     const when = (h) => h.d === 0 ? 'היום' : h.d === 1 ? 'מחר' : h.d > 0 ? 'ב-' + h.date.slice(8, 10) + '/' + h.date.slice(5, 7) : 'הייתה ב-' + h.date.slice(8, 10) + '/' + h.date.slice(5, 7) + ' ולא נרשמה'
     const lines = fresh.map((h) => h.name + ': ' + when(h) + (h.time && h.d >= 0 ? ' ב-' + h.time : ''))
+    if (dry) return { hits, fresh, lines, commit: () => { let s2 = {}; try { s2 = JSON.parse(fs.readFileSync(MEET_DUE_PATH, 'utf8')) } catch {} fresh.forEach((h) => { s2[key(h)] = new Date().toISOString() }); fs.writeFileSync(MEET_DUE_PATH, JSON.stringify(s2)) } } // 29.11.26
+    if (!fresh.length) return
     await client.sendMessage(config.owner, toWhatsApp(drafts.stripEmoji('*פגישות חודשיות*\n' + lines.join('\n')))).catch(() => {})
     fresh.forEach((h) => { st[key(h)] = new Date().toISOString() }); fs.writeFileSync(MEET_DUE_PATH, JSON.stringify(st))
   } catch (e) { console.error('meetDueReport', e.message) }
 }
-cron.schedule('20 9 * * *', () => meetDueReport(), { timezone: 'Asia/Jerusalem' })
+cron.schedule('20 9 * * *', () => { if (!MORNING_MERGED()) meetDueReport() }, { timezone: 'Asia/Jerusalem' }) // 29.11.26: א'–ו' בהודעת הבוקר המאוחדת
 // ── בדיקות דם בצ'אט (16.11.26, אביאל): שולחים לעוזרת קובץ/תמונה, היא מזהה את המתאמן/ת, מעלה לכרטיס, מנתחת ומחזירה סיכום ותוספים. "תוספים [שם]" שולח למתאמן ומעדכן את האפליקציה ──
 let BLOOD_WAIT = null // קובץ שמחכה לשם: { file, mime, fname, at }
 const BLOOD_RE = /דם|blood|\blab\b|בדיקות/i
@@ -1642,7 +1645,7 @@ async function monthlyEvening() {
     for (const x of (r.send || [])) { try { await advisor.askApproval(x.phone, x.name, x.text, x.name.split(' ')[0] + ': תזכורת תשלום חודשי') /* 10.11.26: רק אחרי אישור של אביאל */ } catch (e) { console.error('monthlyNudge', x.name, e.message) } }
     if ((r.locked || []).length) await client.sendMessage(config.owner, toWhatsApp('האפליקציה ננעלה (התשלום לא סומן 3 ימים):\n' + r.locked.map(x => x.name + ', מועד ' + moDate(x.due)).join('\n') + '\nכשמשלמים, "התקבל" בכרטיס פותח אותה מיד.')).catch(() => {})
   } catch (e) { console.error('monthlyEvening', e.message) } }
-cron.schedule('0 9 * * *', monthlyMorning, { timezone: 'Asia/Jerusalem' })
+cron.schedule('0 9 * * *', () => { if (!MORNING_MERGED()) monthlyMorning() }, { timezone: 'Asia/Jerusalem' }) // 29.11.26: א'–ו' בהודעת הבוקר המאוחדת
 cron.schedule('0 18 * * *', monthlyEvening, { timezone: 'Asia/Jerusalem' })
 // ── הכנה לפגישה (30.10.26): כשעה לפני פגישה עם מתאמן — דף אחד: משקל, אימונים, אוכל, מה המערכת מציעה (dashboardMeetPrep) ──
 async function meetPrepPull() {
@@ -1693,7 +1696,7 @@ cron.schedule('30 10 * * 0-5', careRun('suppRefill', 'supp'), { timezone: 'Asia/
 cron.schedule('40 10 * * 0-5', careRun('milestones', 'mile'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('45 20 * * 0-5', careRun('afterWorkout', 'wk'), { timezone: 'Asia/Jerusalem' })
 // 23.11.26 (אביאל: "מי לא עלה / לא ירד במשקל — נתון חשוב"): ראשון ורביעי 9:15 לקבוצת המתאמנים
-cron.schedule('15 9 * * 0,3', async () => { if (!config.owner || !clientReady) return; try { const r = await require('./tools/weight-stuck').weightStuck(); await client.sendMessage(routes.gidFor('coach') || config.owner, toWhatsApp(r.text)) } catch (e) { console.error('[weight-stuck]', e.message) } }, { timezone: 'Asia/Jerusalem' })
+cron.schedule('15 9 * * 0,3', async () => { if (!config.owner || !clientReady || MORNING_MERGED()) return; try { const r = await require('./tools/weight-stuck').weightStuck(); await client.sendMessage(routes.gidFor('coach') || config.owner, toWhatsApp(r.text)) } catch (e) { console.error('[weight-stuck]', e.message) } }, { timezone: 'Asia/Jerusalem' })
 // 23.11.26 (אביאל: "סיכום ערב — מה עשתה היום"): א-ה 21:30 לקבוצה האישית — מה העוזרת ביצעה, מה מחכה לך, ורעיון אחד למחר
 async function eveningSummary() {
   if (!config.owner || !clientReady) return
@@ -1713,7 +1716,7 @@ async function eveningSummary() {
 }
 cron.schedule('30 21 * * 0-4', eveningSummary, { timezone: 'Asia/Jerusalem' })
 // 22.11.26 (אביאל בחר בסקר): צעדים בערב, מתאמן חדש שלא נכנס, בדיקות דם (כל 4 ימים), תמונות שלא הועלו — טיוטות בתור הרגיל
-cron.schedule('15 8 * * 0-5', async () => { if (!config.owner || !clientReady) return; try { const t = await care.morningBrief(); if (t) await client.sendMessage(config.owner, toWhatsApp(t)) } catch (e) { console.error('[morning-brief]', e.message) } }, { timezone: 'Asia/Jerusalem' }) // 26.11.26: סיכום בוקר מתאמנים, 2–3 שורות
+cron.schedule('15 8 * * 0-5', async () => { if (!config.owner || !clientReady || MORNING_MERGED()) return; try { const t = await care.morningBrief(); if (t) { markRan('mbrief'); await client.sendMessage(config.owner, toWhatsApp(t)) } } catch (e) { console.error('[morning-brief]', e.message) } }, { timezone: 'Asia/Jerusalem' }) // 26.11.26: סיכום בוקר מתאמנים, 2–3 שורות
 cron.schedule('0 20 * * 0-4', careRun('stepsPush', 'steps'), { timezone: 'Asia/Jerusalem' })
 cron.schedule('45 9 * * 0-5', careRun('lifeEvents', 'ev'), { timezone: 'Asia/Jerusalem' }) // 23.11.26: אירועים בחיים של מתאמנים (brain/events.json)
 cron.schedule('0 11 * * 0-5', careRun('notOpened', 'open'), { timezone: 'Asia/Jerusalem' })
@@ -1726,7 +1729,7 @@ coordAgent.init({ coachApi: (fn, args) => coachApi(fn, args), askBrainOnce, stri
 cron.schedule('1-59/3 * * * *', () => coordAgent.scan().catch((e) => console.error('[coord]', e.message)), { timezone: 'Asia/Jerusalem' })
 morningAgent.init({ client, config, toWhatsApp, ready: () => clientReady })
 async function morningAgentDaily() { markRan('mornagent'); try { await morningAgent.daily() } catch (e) { console.error('[morning-agent]', e.message) } }
-cron.schedule('30 9 * * 0-5', morningAgentDaily, { timezone: 'Asia/Jerusalem' })
+cron.schedule('30 9 * * 0-5', () => { if (!MORNING_MERGED()) morningAgentDaily() }, { timezone: 'Asia/Jerusalem' }) // 29.11.26: בהודעת הבוקר המאוחדת
 // ── קטלוג רמי לוי לשרת (סריקת ברקוד באפליקציה), ראשון 04:00 ──
 cron.schedule('0 4 * * 0', () => require('./rami-sync').sync().catch((e) => console.error('[rami-sync]', e.message)), { timezone: 'Asia/Jerusalem' })
 
@@ -1802,6 +1805,15 @@ async function findBizContact(q) {
   return exact.length === 1 ? exact[0] : null
 }
 
+// 29.11.26: הוואטסאפ העסקי (הגשר) מנותק → הודעה אחת לאביאל מהעוזרת (שמחוברת בנפרד), פעם אחת לכל ניתוק, וכשחוזר — שורה שחזר
+const BRIDGE_DOWN = path.join(ROOT, 'bridge-down.json')
+setInterval(async () => { if (!clientReady || !config.owner) return
+  let st = {}; try { st = JSON.parse(fs.readFileSync(BRIDGE_DOWN, 'utf8')) } catch {}
+  const up = biz.bridgeConnected()
+  if (!up && !st.since) { st = { since: Date.now() }; fs.writeFileSync(BRIDGE_DOWN, JSON.stringify(st)); return }
+  if (!up && st.since && !st.alerted && Date.now() - st.since > 10 * 60e3) { await client.sendMessage(config.owner, toWhatsApp('*הוואטסאפ העסקי התנתק.* הודעות למתאמנים לא יוצאות ממנו עד שיחובר. לחבר: בטלפון העסקי, הגדרות > מכשירים מקושרים > קישור מכשיר, ולסרוק את הקוד שבמחשב (או לכתוב לקלוד "תחבר את העסקי"). לא למחוק מכשירים אחרים מהרשימה.')).catch(() => {}); st.alerted = Date.now(); fs.writeFileSync(BRIDGE_DOWN, JSON.stringify(st)); return }
+  if (up && st.since) { if (st.alerted) await client.sendMessage(config.owner, toWhatsApp('הוואטסאפ העסקי חזר להיות מחובר. הודעות שאישרת בזמן הניתוק לא יצאו — כדאי לבדוק מי צריך לקבל אותן שוב.')).catch(() => {}); try { fs.rmSync(BRIDGE_DOWN, { force: true }) } catch {} }
+}, 2 * 60e3)
 // 28.11.26 (אביאל בחר: "כן, הודעה אחת"): העוזרת הייתה מנותקת יומיים בלי שידע. מנותקת 10+ דקות → הודעה אחת מהמספר העסקי (דרך הגשר) לצ'אט של אביאל. פעם אחת לכל ניתוק; מתאפס כשמתחברת
 const DOWN_PATH = path.join(ROOT, 'down-alert.json')
 async function downAlertCheck() {
@@ -2570,7 +2582,7 @@ async function handleInner(msg, text) {
 // שגרות קבועות (שעון ישראל)
 const ROUTINES = {}
 const ROUTINE_RUNNING = new Set()
-function scheduleRoutine(cronExp, promptOrFn, label, freshSession) {
+function scheduleRoutine(cronExp, promptOrFn, label, freshSession, opts = {}) { // opts.skip() — ה-cron לא שולח (הרצה ידנית/השלמה כן); opts.post(text) — תוספת לפני השליחה
   const run = async () => {
     if (!config.owner || !clientReady || ROUTINE_RUNNING.has(label)) return false
     ROUTINE_RUNNING.add(label)
@@ -2579,7 +2591,9 @@ function scheduleRoutine(cronExp, promptOrFn, label, freshSession) {
       const prompt = typeof promptOrFn === 'function' ? await promptOrFn() : promptOrFn
       const answer = await askBrain(prompt)
       const { text, notes } = await runActions(answer)
-      await client.sendMessage(config.owner, toWhatsApp([text, notes.join('\n')].filter(Boolean).join('\n\n')))
+      let body = [text, notes.join('\n')].filter(Boolean).join('\n\n')
+      if (opts.post) { try { body = await opts.post(body) } catch (e) { console.error(`[${label}] post`, e.message) } }
+      await client.sendMessage(opts.to ? (opts.to() || config.owner) : config.owner, toWhatsApp(body))
       console.log(`[${label}] sent`)
       markRan(label)
       return true
@@ -2589,7 +2603,7 @@ function scheduleRoutine(cronExp, promptOrFn, label, freshSession) {
     } finally { ROUTINE_RUNNING.delete(label) }
   }
   ROUTINES[label] = run
-  cron.schedule(cronExp, run, { timezone: 'Asia/Jerusalem' })
+  cron.schedule(cronExp, () => (opts.skip && opts.skip()) ? false : run(), { timezone: 'Asia/Jerusalem' })
 }
 
 // ── השלמת משימות שפוספסו: המק נרדם בלילה (sleep 1 דקה כשהאפליקציה של קלוד לא פעילה) → node-cron מדלג.
@@ -2607,8 +2621,11 @@ async function withCalendarContext(basePrompt, dayOffset, dayLabel) {
   return basePrompt + (cal ? `\n\nאירועים ביומן האישי (iCloud) של אביאל ל${dayLabel}:\n${cal}` : `\n\nאין אירועים ביומן האישי ל${dayLabel}.`) + (await promisesBlock())
 }
 
-scheduleRoutine(config.digestCron, () => withCalendarContext(DIGEST_PROMPT, 0, 'היום'), 'digest', true) // בוקר
-scheduleRoutine(config.eveningCron, () => withCalendarContext(EVENING_PROMPT, 1, 'מחר'), 'evening', false) // ערב
+// 29.11.26: א'–ו' הודעת הבוקר של המוח (הלוז, תזכורות, הבטחות) יוצאת כחלק מהודעת הבוקר המאוחדת ב-08:30 (morning.js) לקבוצה האישית.
+// ה-cron מ-config.json (digestCron) נשאר רשום אבל שולח רק בשבת או כשהאיחוד כבוי (morning-off.flag). config.json לא שונה
+scheduleRoutine(config.digestCron, () => withCalendarContext(DIGEST_PROMPT, 0, 'היום'), 'digest', true, { skip: () => MORNING_MERGED() }) // בוקר
+// 29.11.26: בהודעת הערב — סעיף "פתוח להיום" (מי כתב לעסקי ועוד מחכה לתשובה + טיוטות בתור), לפני שאלת הסיכום האחת
+scheduleRoutine(config.eveningCron, () => withCalendarContext(EVENING_PROMPT, 1, 'מחר'), 'evening', false, { post: async (t) => morning.insertBeforeQuestion(t, await openTodaySection()), to: () => routes.gidFor('personal') }) // ערב
 scheduleRoutine(config.weeklyCron, WEEKLY_PROMPT, 'weekly', false) // ראשון בבוקר
 // ראשון בבוקר: מה עבד אצל המתחרים + 3 תסריטים מלאים (weekly-scripts.js, על ה-API)
 async function weeklyScripts() {
@@ -2630,16 +2647,85 @@ ROUTINES.reels = weeklyScripts
 cron.schedule(config.reelsCron, weeklyScripts, { timezone: 'Asia/Jerusalem' })
 scheduleRoutine(config.monthlyCron, MONTHLY_PROMPT, 'monthly', false) // 1 לחודש בבוקר
 
-try { advisor.install({ client, config, toWhatsApp, drafts, biz, profiles, askBrainOnce, isReady: () => clientReady, offerDraft: (id) => offerDraft(id), updGid, queueDraft: (id, t, to) => draftQueuePush(id, t, to) }) } catch (e) { console.error('[advisor-install]', e.message) }
+try { advisor.install({ client, config, toWhatsApp, drafts, biz, profiles, askBrainOnce, isReady: () => clientReady, offerDraft: (id) => offerDraft(id), updGid, queueDraft: (id, t, to) => draftQueuePush(id, t, to), morningMerged: () => MORNING_MERGED() }) } catch (e) { console.error('[advisor-install]', e.message) }
 // 11.11.26 פרוטוקול הקיץ: פרק פתיחה מיד + שיעור כל בוקר לקונים. הגדרות ב-protocol-config.json (dryRun=true עד שאביאל מפעיל)
 const protocol = require('./protocol')
 const stocks = require('./stocks')
 try { protocol.install({ sendOwner: (t) => client.sendMessage(config.owner, toWhatsApp(t)), askBrainOnce, readBoard: () => advisor.readBoard(), isReady: () => !!(config.owner && clientReady), previewToOwner: true }) } catch (e) { console.error('[protocol-install]', e.message) }
 
+// ── 29.11.26 הודעת בוקר אחת לכל קבוצה (morning.js): 08:30 א'–ו'. מה שהיה יוצא בנפרד בין 07:00 ל-11:00 כמידע נכנס כאן כסעיפים ──
+// מתאמנים: סיכום בוקר (care.morningFacts), תשלומים, פגישות חודשיות, לא התאמנו, משקל תקוע (א'+ד'), קצב ותזונה (א'), מצב בוקר מהלוח,
+//          אישורים שמחכים יום (blood-gate) ובסוף השאלה של סוכן הבוקר (א / ב / ג / הכל — morningAgent.isReply לפי מצב, לא לפי מזהה הודעה).
+// עסק: 5 לסגור היום + סטורי להיום. אישי: הודעת הבוקר של המוח (הלוז, תזכורות, הבטחות, שאלת מיקוד).
+// טיוטות (שאלות שלא נענו, אכפתיות, חידושים וכו') ממשיכות בתור כרגיל.
+async function morningCoach() {
+  if (ranToday('mornagent') || ranToday('mbrief')) return null // ההודעות הישנות כבר יצאו היום (למשל יום ההתקנה) — לא לשלוח שוב
+  const dow = ilNow().dow, sec = [], head = [], after = []
+  const agent = await morningAgent.section().catch((e) => { console.error('[morning] agent', e.message); return null })
+  const agentNames = new Set((agent && agent.names) || [])
+  const facts = await care.morningFacts().catch((e) => { console.error('[morning] facts', e.message); return null })
+  const md = await meetDueReport(true).catch(() => null)
+  if (facts) {
+    head.push('*' + facts.title + '*', facts.l1 + (!md && facts.meets.length ? ` היום פגישה עם ${facts.meets.join(', ')}.` : ''))
+    sec.push({ title: 'נעלמו', lines: facts.gone.filter((g) => !agentNames.has(String(g).split(' ')[0])) })
+  }
+  const pays = facts ? facts.pays.slice() : []
+  try { const r = (await coachApi('dashboardMonthlyDue', [false])) || {}, L = (r.due || []).filter((x) => x.late === 0)
+    for (const x of L) { const f = String(x.name).split(' ')[0]; if (!pays.some((p) => p.startsWith(f + ' ') || p.startsWith(f + ':'))) pays.push(x.name + (x.price ? ' ' + x.price + ' ₪' : '') + ' היום') }
+    if (L.length) pays.push('מה שלא יסומן "התקבל" עד 18:00 יקבל תזכורת, רק אחרי האישור שלך.') } catch (e) { console.error('[morning] monthly', e.message) }
+  sec.push({ title: 'תשלומים וחידושים', lines: pays })
+  if (md) sec.push({ title: 'פגישות חודשיות', lines: md.lines, after: md.commit })
+  const tg = await trainGapReport(true).catch(() => null)
+  if (tg && tg.lines.length) sec.push({ title: 'לא התאמנו', lines: tg.lines.concat('הודעה מוכנה בכרטיס של כל אחד בלוח.'), after: tg.commit })
+  if (dow === 0 || dow === 3) { try { const r = await require('./tools/weight-stuck').weightStuck()
+    sec.push({ title: 'משקל השבוע, מי לא זז לכיוון המטרה', lines: (r.stuckLines && r.stuckLines.length ? r.stuckLines.map((l) => l.replace(' — ', ': ')) : ['כולם זזו לכיוון המטרה השבוע.']).concat(r.fewLines && r.fewLines.length ? ['נשקלו פחות מ-3 פעמים: ' + r.fewLines.join(', ')] : []) }) } catch (e) { console.error('[morning] weight-stuck', e.message) } }
+  if (dow === 0) { try { const m = paceMsg(await coachApi('dashboardPulse')); if (m) { const L = drafts.stripEmoji(m).split('\n'); sec.push({ title: L[0].replace(/\*/g, ''), lines: L.slice(1) }) } after.push(() => markRan('pace')) } catch (e) { console.error('[morning] pace', e.message) }
+    if (facts && facts.food.length) sec.push({ title: 'תזונה השבוע (ממוצע 7 ימים)', lines: facts.food }) }
+  const adv = await morningAdv(); sec.push(...adv.coach)
+  sec.push(await bloodGate.remindSection().catch(() => null))
+  if (agent) sec.push(agent)
+  after.push(() => { markRan('mornagent'); markRan('meetdue'); if (tg) markRan('traingap') })
+  return { head, sections: sec, after: () => after.forEach((f) => f()) }
+}
+let MORNING_ADV = null
+const morningAdv = () => MORNING_ADV || (MORNING_ADV = advisor.morningSections().catch((e) => { console.error('[morning] advisor', e.message); return { biz: [], coach: [] } }))
+async function morningBiz() { return { sections: (await morningAdv()).biz } }
+async function morningPersonal() {
+  if (ranToday('digest') || ROUTINE_RUNNING.has('digest')) return null
+  ROUTINE_RUNNING.add('digest')
+  try {
+    resetSession()
+    const { text, notes } = await runActions(await askBrain(await withCalendarContext(DIGEST_PROMPT, 0, 'היום')))
+    return { text: drafts.stripEmoji([text, notes.join('\n')].filter(Boolean).join('\n\n')), after: () => markRan('digest') }
+  } finally { ROUTINE_RUNNING.delete('digest') }
+}
+let MORNING_RUNNING = false
+async function morningRun() {
+  if (!config.owner || !clientReady || !morning.enabled() || MORNING_RUNNING) return
+  MORNING_RUNNING = true; MORNING_ADV = null
+  try {
+  const r = await morning.run({ groups: { personal: morningPersonal, coach: morningCoach, biz: morningBiz }, ranToday, markRan, unmark: (k) => markRanKey(k, ''), log: (...a) => console.error(...a),
+    send: (cat, text) => client.sendMessage(routes.gidFor(cat) || config.owner, toWhatsApp(drafts.stripEmoji(text))) })
+  console.log('[morning]', JSON.stringify(r))
+  return r
+  } finally { MORNING_RUNNING = false }
+}
+cron.schedule(morning.CRON, () => { if (MORNING_MERGED()) morningRun().catch((e) => console.error('[morning]', e.message)) }, { timezone: 'Asia/Jerusalem' })
+// ערב: "פתוח להיום" — מתאמנים שכתבו היום לעסקי ועוד לא קיבלו תשובה (גם מה שיצא דרך הגשר: sent-log.json), וכמה טיוטות בתור
+async function openTodaySection() {
+  let clients = [], tags = {}
+  try { const [l, t] = await Promise.all([coachApi('dashboardList'), coachApi('dashboardTagsAll').catch(() => ({}))]); clients = (l && l.clients) || []; tags = t || {} } catch (e) { console.error('[open-today]', e.message); return '' }
+  const waiting = await biz.waitingForReply(0, 1).catch(() => [])
+  let sent = []; try { sent = JSON.parse(fs.readFileSync(path.join(ROOT, 'sent-log.json'), 'utf8')) } catch {}
+  return morning.openToday({ waiting, sent, clients, tags, pending: drafts.pendingIds().length })
+}
+
 // השלמה: [מפתח, מתי (דקות מחצות), עד מתי רלוונטי, ימים (0=ראשון), פונקציה]
 const CATCHUP = [
   ['learn', 3 * 60 + 30, 22 * 60, null, () => nightlyLearning()],
-  ['digest', 9 * 60, 13 * 60, null, () => ROUTINES.digest && ROUTINES.digest()],
+  ['digest', 9 * 60, 13 * 60, null, () => ROUTINES.digest && ROUTINES.digest(), () => MORNING_MERGED()], // 29.11.26: א'–ו' בהודעת הבוקר המאוחדת
+  ['morning', morning.AT, morning.UNTIL, morning.DAYS, () => morningRun(), () => !morning.enabled()],
+  ['evening', 21 * 60, 23 * 60 + 30, null, () => ROUTINES.evening && ROUTINES.evening()], // 29.11.26: הודעת הערב לא יצאה מאז 23.11 (אתחולים/שינה ב-21:00)
   ['board', 9 * 60 + 50, 20 * 60, null, () => syncBoardAlerts()],
   ['churn', 10 * 60 + 30, 19 * 60, [0, 1, 2, 3, 4, 5], () => checkChurn()],
   ['checkin', 10 * 60, 15 * 60, [0], () => weeklyCheckin()],
@@ -2650,7 +2736,7 @@ const CATCHUP = [
   ['friday', 12 * 60 + 30, 17 * 60, [5], () => fridayReport()],
   ['weekrep', 8 * 60 + 5, 14 * 60, [0], () => weekClientsReport()],
   ['foodrev', 11 * 60 + 30, 21 * 60 + 30, null, () => foodReviewDaily()],
-  ['mornagent', 9 * 60 + 30, 13 * 60, [0, 1, 2, 3, 4, 5], () => morningAgentDaily()],
+  ['mornagent', 9 * 60 + 30, 13 * 60, [0, 1, 2, 3, 4, 5], () => morningAgentDaily(), () => MORNING_MERGED()],
   ['appideas', 10 * 60, 21 * 60, [0], () => weeklyAppIdeas()],
   ['todo', 7 * 60 + 40, 12 * 60, [0, 1, 2, 3, 4, 5], () => todoMorning()],
 ]
@@ -2660,8 +2746,9 @@ async function catchUp() {
   catchupBusy = true
   try {
     const t = ilNow()
-    for (const [key, at, until, days, fn] of CATCHUP) {
+    for (const [key, at, until, days, fn, skip] of CATCHUP) {
       if (days && !days.includes(t.dow)) continue
+      if (skip && skip()) continue // 29.11.26: משימה שאוחדה להודעת הבוקר — לא משלימים אותה בנפרד
       if (t.mins < at + 5 || t.mins > until || ranToday(key) || ROUTINE_RUNNING.has(key)) continue // +5: לתת ל-cron הרגיל לרוץ קודם; רצה עכשיו — לא להריץ שוב
       console.log('[catchup] running missed:', key)
       try { await fn() } catch (e) { console.error('[catchup]', key, e.message) }

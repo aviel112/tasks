@@ -40,6 +40,11 @@ function sql(query, params = []) {
 }
 
 // האם הגשר חי ומעדכן? (ההודעה האחרונה ב-DB לא מעידה — אולי פשוט שקט)
+/* 29.11.26: הגשר יכול לרוץ ועדיין להיות מנותק מוואטסאפ (ב-29.11 01:24 "device removed" — שום הודעה לא יצאה 11 שעות בלי שאף אחד ידע).
+   מחובר = האירוע האחרון בלוג של הגשר הוא התחברות, לא ניתוק / "Not connected" */
+function bridgeConnected() { try { const fs = require('fs'), os = require('os'), p = require('path').join(os.homedir(), 'whatsapp-mcp', 'bridge.log'); const st = fs.statSync(p), fd = fs.openSync(p, 'r'), n = Math.min(st.size, 300000), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd)
+    const t = b.toString('utf8'), up = Math.max(t.lastIndexOf('Connected to WhatsApp'), t.lastIndexOf('Successfully authenticated')), down = Math.max(t.lastIndexOf('Device logged out'), t.lastIndexOf('Not connected to WhatsApp'), t.lastIndexOf('LoggedOut event'))
+    return down < 0 ? true : up > down } catch (e) { return true } }
 function bridgeAlive() {
   return new Promise((resolve) => {
     execFile('pgrep', ['-f', 'whatsapp-bridge'], (err) => resolve(!err))
@@ -244,4 +249,4 @@ async function genderOf(chatJid) {
 }
 // 22.11.26: מתי אביאל כתב לאחרונה בצ'אט (מה שהקליד בעצמו; מה שיצא דרך הגשר נבדק ב-sent-log)
 async function lastFromMe(chatJid) { const r = await sql(`SELECT timestamp FROM messages WHERE chat_jid = ?1 AND is_from_me = 1 ORDER BY datetime(timestamp) DESC LIMIT 1`, [chatJid]).catch(() => []); return r[0] ? r[0].timestamp : null }
-module.exports = { lastFromMe, genderOf, knownName, phoneForChat, myRecentMessages, audioMessages, messageCount, cadence, recentImages, downloadMedia, selfChat, isSelf, newHotLeads, waitingForReply, recentMessages, lastMessage, repliesSince, nameOf, bridgeAlive, chatForPhone, inboundSince }
+module.exports = { bridgeConnected, lastFromMe, genderOf, knownName, phoneForChat, myRecentMessages, audioMessages, messageCount, cadence, recentImages, downloadMedia, selfChat, isSelf, newHotLeads, waitingForReply, recentMessages, lastMessage, repliesSince, nameOf, bridgeAlive, chatForPhone, inboundSince }

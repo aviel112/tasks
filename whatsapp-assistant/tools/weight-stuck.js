@@ -20,7 +20,7 @@ async function weightStuck() {
   t += stuck.length ? stuck.join('\n') : 'כולם זזו לכיוון המטרה השבוע.'
   if (few.length) t += '\n\n*נשקלו פחות מ-3 פעמים* (הממוצע לא אמין, קודם להחזיר אותם לשקילות):\n' + few.join('\n')
   if (ok.length) t += `\n\n_${ok.length} מתאמנים בכיוון הנכון._`
-  return { text: t, stuck: stuck.length, few: few.length, ok: ok.length }
+  return { text: t, stuck: stuck.length, few: few.length, ok: ok.length, stuckLines: stuck, fewLines: few } // 29.11.26: השורות עצמן — להודעת הבוקר המאוחדת
 }
 module.exports = { weightStuck }
 if (require.main === module) weightStuck().then((r) => console.log(r.text)).catch((e) => { console.error(e.message); process.exit(1) })

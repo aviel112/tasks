@@ -316,7 +316,7 @@ const today0 = () => (D && D.today ? D.today() : new Date().toISOString().slice(
 // רק לאביאל. שורה 1: השבוע + פגישות היום. שורה 2: מי נעלם. שורה 3 (אם יש): תשלומים/חידושים ב-3 הימים הקרובים.
 // תשלומים פנימיים: brain/payments.json [{name, date, amount, note}] — לא נשלחים למתאמן לעולם
 const PAY = path.join(__dirname, 'brain', 'payments.json')
-async function morningBrief() {
+async function morningFacts() {
   const today = D.today(), ddmm = (d) => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
   const list = (await D.coachApi('dashboardList')) || {}, act = await people(), L = {}; (list.clients || []).forEach((x) => { L[x.name] = x })
   let trained = 0, weighed = 0; const gone = [], meets = [], pays = [], lowP = [], offK = []
@@ -339,11 +339,17 @@ async function morningBrief() {
   try { for (const p of JSON.parse(fs.readFileSync(PAY, 'utf8'))) { const dd = days(today, p.date); if (dd >= 0 && dd <= 3 && !pays.some((x) => x.startsWith(first(p.name) + ' '))) pays.push(`${first(p.name)} ${p.amount ? p.amount + ' ₪ ' : ''}${dd ? 'ב־' + ddmm(p.date) : 'היום'}`) } } catch {}
   const dow = new Date(today + 'T12:00:00Z').getUTCDay(), dn = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][dow]
   const l1 = dow === 0 ? `${act.length} מתאמנים פעילים. שבוע חדש מתחיל היום.` : `השבוע ${trained} מתוך ${act.length} רשמו אימון ו־${weighed} נשקלו.`
-  const lines = [`*בוקר מתאמנים · יום ${dn} ${ddmm(today)}*`, l1 + (meets.length ? ` היום פגישה עם ${meets.join(', ')}.` : ''),
-    gone.length ? `נעלמו: ${gone.join(', ')}.` : 'אף אחד לא נעלם.']
-  if (pays.length) lines.push(`תשלומים וחידושים: ${pays.join(', ')}.`)
-  if (dow === 0 && (lowP.length || offK.length)) lines.push([lowP.length ? `חלבון נמוך: ${lowP.join(', ')}` : '', offK.length ? `קלוריות רחוקות מהיעד: ${offK.join(', ')}` : ''].filter(Boolean).join(' · ') + '.') // 29.11.26: ממוצע 7 ימים, רק בראשון
+  const food = dow === 0 ? [lowP.length ? `חלבון נמוך: ${lowP.join(', ')}` : '', offK.length ? `קלוריות רחוקות מהיעד: ${offK.join(', ')}` : ''].filter(Boolean) : [] // 29.11.26: ממוצע 7 ימים, רק בראשון
+  return { title: `בוקר מתאמנים · יום ${dn} ${ddmm(today)}`, l1, meets, gone, pays, food, dow }
+}
+// 26.11.26: סיכום בוקר מתאמנים, 2–3 שורות (29.11.26: הנתונים ב-morningFacts, כאן רק הנוסח הישן — משמש כשההודעה המאוחדת כבויה)
+async function morningBrief() {
+  const f = await morningFacts()
+  const lines = [`*${f.title}*`, f.l1 + (f.meets.length ? ` היום פגישה עם ${f.meets.join(', ')}.` : ''),
+    f.gone.length ? `נעלמו: ${f.gone.join(', ')}.` : 'אף אחד לא נעלם.']
+  if (f.pays.length) lines.push(`תשלומים וחידושים: ${f.pays.join(', ')}.`)
+  if (f.food.length) lines.push(f.food.join(' · ') + '.')
   return lines.join('\n')
 }
 
-module.exports = { pushFix, unreadInbox, PUSH_FIX, morningBrief, roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }
+module.exports = { pushFix, unreadInbox, PUSH_FIX, morningBrief, morningFacts, roundAll, closeTopic, lifeEvents, init, suppRefill, milestones, afterWorkout, stepsPush, notOpened, bloodNag, photosNag, liftGains, todayWorkout, _days: days }

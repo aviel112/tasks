@@ -3,7 +3,7 @@
 // בלי ציטוט: "בדיקות <שם> כן". "מי בלי בדיקות" = רשימת מי שעוד לא הביא/ה.
 const fs = require('fs')
 const path = require('path')
-const STATE = path.join(__dirname, 'blood-gate.json')
+const STATE = process.env.BLOOD_GATE_STATE || path.join(__dirname, 'blood-gate.json') // 29.11.26: בבדיקות — קובץ זמני
 
 module.exports = function bloodGate(ctx) { // ctx: client, config, coachApi, toWhatsApp
   const load = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return { map: {} } } }
@@ -62,5 +62,8 @@ module.exports = function bloodGate(ctx) { // ctx: client, config, coachApi, toW
   async function remind() { if (!ctx.config.owner || (ctx.ready && !ctx.ready())) return
     try { const L = (await pendingList()).filter((x) => !x.reminded && Date.now() - x.at > 24 * 3600e3); if (!L.length) return
       await say('*מחכה לאישור שלך כבר יום (' + L.length + ')*\n' + L.map(lineOf).join('\n')); const s = load(); L.forEach((x) => { if (s.map[x.id]) s.map[x.id].reminded = Date.now() }); save(s) } catch (e) { console.error('[pending-remind]', e.message) } }
-  return { isPendingCmd, pending, remind, remember, rememberAny, pickOf, brainOption, progOption, nameByStanza, byStanza, brainDecide, modeOf, parseCmd, isMissingCmd, decide, missing }
+  // 29.11.26: אותה תזכורת כסעיף בהודעת הבוקר המאוחדת (התשובות עדיין בציטוט על ההודעה המקורית). מסומן "הוזכר" רק אחרי שיצא
+  async function remindSection() { const L = (await pendingList()).filter((x) => !x.reminded && Date.now() - x.at > 24 * 3600e3); if (!L.length) return null
+    return { title: 'מחכה לאישור שלך כבר יום (' + L.length + ')', question: true, lines: L.map(lineOf), after: () => { const s = load(); L.forEach((x) => { if (s.map[x.id]) s.map[x.id].reminded = Date.now() }); save(s) } } }
+  return { remindSection, isPendingCmd, pending, remind, remember, rememberAny, pickOf, brainOption, progOption, nameByStanza, byStanza, brainDecide, modeOf, parseCmd, isMissingCmd, decide, missing }
 }

@@ -281,6 +281,29 @@ function registerLead({ phone, name, source }) {
 }
 
 // 9:00 — "5 לסגור היום"
+// 29.11.26: הרשימה עצמה (בלי לשלוח) — להודעת הבוקר המאוחדת בקבוצת העסק. שורה אחת לכל ליד
+async function closeListLines() {
+  const state = loadState(); const { leads } = await readBoard(true)
+  const byId = Object.fromEntries(leads.map((l) => [leadId(l), l]))
+  const score = (st) => (st.heat === 'hot' ? 3 : st.heat === 'warm' ? 2 : 1) + (st.stopped === 'replied' ? 2 : 0)
+  const open = Object.entries(state.leads || {}).filter(([, s]) => !s.stopped || s.stopped === 'replied').filter(([, s]) => !/נסגר|לא רלוונטי/.test(byId[s.phone]?.status || ''))
+  return open.sort((a, b) => score(b[1]) - score(a[1])).slice(0, 5).map(([id, s], i) => { const l = byId[id] || {}
+    const what = s.stopped === 'replied' ? `ענה (${s.heat === 'hot' ? 'חם' : 'פושר'}), מחכה לך` : s.stage < 0 ? 'עוד לא נשלחה פתיחה' : `אחרי ${s.stage === 0 ? 'פתיחה' : 'מעקב ' + s.stage}, שקט`
+    return `${i + 1}. ${l.name || s.name || '+' + s.phone} · ${[l.source || s.source, what].filter(Boolean).join(' · ')}${s.phone ? ' · wa.me/' + s.phone : ''}` })
+}
+function botActive(key) { const cfg = ((loadState().bots || {})[key]) || {}; if (cfg.enabled === false) return false
+  if (cfg.lastRun && new Date(cfg.lastRun).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) === today()) return false // כבר רץ היום בנפרד (יום ההתקנה / הרצה ידנית) — לא פעמיים
+  return !(cfg.pausedUntil && new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) < cfg.pausedUntil) }
+// סעיפים להודעת הבוקר: עסק = 5 לסגור + סטורי, מתאמנים = מצב בוקר מהלוח. ריק = לא נכנס
+async function morningSections() {
+  const biz = [], coach = []
+  if (botActive('daily')) { try { const L = await closeListLines(); if (L.length) biz.push({ title: '5 לסגור היום', lines: L }) } catch (e) { log('morning daily', e.message) } }
+  if (botActive('story')) { const state = loadState(), i = ((state.story || {}).i) || 0, st = STORIES[i % STORIES.length]
+    biz.push({ title: 'סטורי להיום: ' + st.t, lines: [st.s, 'לצלם: ' + st.shoot], after: () => { const s2 = loadState(); s2.story = s2.story || { i: 0 }; s2.story.i = (s2.story.i || 0) + 1; saveState(s2) } }) }
+  if (botActive('morning')) { try { const m = await morningData(); if (m && m.total) { const reds = m.items.filter((x) => x.risk === 'red')
+      coach.push({ title: 'מצב בוקר', lines: [`${m.total} מחכים להודעה בלוח${reds.length ? `, ${reds.length} באדום (${reds.map((x) => x.name.split(' ')[0]).join(', ')})` : ''}. לשלוח מהלוח: https://script.google.com/macros/s/AKfycbxUQUfU14Yhmx8RbzJo5hdy9gwASM2F3YfzTXnXRl4/dev?page=m`] }) } } catch (e) { log('morning status', e.message) } }
+  return { biz, coach }
+}
 async function dailyCloseList() {
   if (!ctx.config.owner || !ctx.isReady() || ilParts().sat) return
   const state = loadState(); const { leads } = await readBoard(true)
@@ -693,13 +716,16 @@ async function storyTick() {
 }
 
 // ── בוט: מצב בוקר (8:30) — מי צריך הודעה היום, מהדשבורד, עם קישור למסך "מצב בוקר" ──
-async function morningStatus() {
-  if (!ctx.config.owner || !ctx.isReady() || ilParts().sat) return
+async function morningData() {
   const { coachAlerts } = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'brain', 'secrets.local.json'), 'utf8'))
-  if (!coachAlerts) return
+  if (!coachAlerts) return null
   const r = await fetch(`${coachAlerts.api}?api=morning&k=${encodeURIComponent(coachAlerts.key)}`, { redirect: 'follow' }).then((x) => x.json())
   if (!r.ok) throw new Error(r.error || 'morning api')
-  const m = r.r; const reds = m.items.filter((x) => x.risk === 'red')
+  return r.r
+}
+async function morningStatus() {
+  if (!ctx.config.owner || !ctx.isReady() || ilParts().sat) return
+  const m = await morningData(); if (!m) return; const reds = m.items.filter((x) => x.risk === 'red')
   if (!m.total) return say('מצב בוקר: אין מי שצריך הודעה היום.')
   const top = m.items.slice(0, 6).map((x) => `- ${x.name}: ${x.why}`).join('\n')
   await say(`*מצב בוקר*: ${m.total} מחכים להודעה${reds.length ? `, ${reds.length} באדום (${reds.map((x) => x.name.split(' ')[0]).join(', ')})` : ''}.\n${top}${m.total > 6 ? `\nועוד ${m.total - 6}` : ''}\n\nלשלוח מכאן (כפתור "מצב בוקר" בלשונית משימות):\nhttps://script.google.com/macros/s/AKfycbxUQUfU14Yhmx8RbzJo5hdy9gwASM2F3YfzTXnXRl4/dev?page=m`)
@@ -860,9 +886,11 @@ function install(c) {
   every(20 * 60000, 'jump', 10 * 60000) // קפיצה בשקילה
   every(60 * 60000, 'intake', 3 * 60000) // מעקב טופס קבלה
   every(20 * 60000, 'logwatch', 11 * 60000) // מעקב הזנה, 21:00
-  cron.schedule('30 10 * * *', () => run('story'), { timezone: 'Asia/Jerusalem' })
-  cron.schedule('5 9 * * *', () => run('daily'), { timezone: 'Asia/Jerusalem' })
-  cron.schedule('30 8 * * *', () => run('morning'), { timezone: 'Asia/Jerusalem' })
+  // 29.11.26: א'–ו' שלושתם נכנסים להודעת הבוקר המאוחדת (morning.js) — ה-cron הנפרד שולח רק כשהיא כבויה. הרצה ידנית (run) עובדת תמיד
+  const mm = () => { try { return !!(ctx.morningMerged && ctx.morningMerged()) } catch (e) { return false } }
+  cron.schedule('30 10 * * *', () => { if (!mm()) run('story') }, { timezone: 'Asia/Jerusalem' })
+  cron.schedule('5 9 * * *', () => { if (!mm()) run('daily') }, { timezone: 'Asia/Jerusalem' })
+  cron.schedule('30 8 * * *', () => { if (!mm()) run('morning') }, { timezone: 'Asia/Jerusalem' })
   cron.schedule('0 8 * * 0', () => run('ceo'), { timezone: 'Asia/Jerusalem' })
   cron.schedule('15 8 * * 0', () => run('integrity'), { timezone: 'Asia/Jerusalem' })
   try { require('./bots-ui').start({ botsStatus, setBotEnabled, run, BOTS }) } catch (e) { console.error('[bots-ui]', e.message) }
@@ -871,4 +899,4 @@ function install(c) {
 
 const nudgeBatchInfo = () => { try { return loadState().nudgeBatch || null } catch (e) { return null } }
 const nudgeBatchIds = () => { try { const b = loadState().nudgeBatch; return b && Date.now() - Date.parse(b.at) < 36 * 3600e3 ? b.ids : [] } catch (e) { return [] } }
-module.exports = { renewalStage, renewalProgress, renewalAsk, femOf, nudgeBatchInfo, nudgeBatchIds, askApproval, install, onDraftSent, registerLead, parseCloseCommand, handleCloseCommand, parseBotCommand, handleBotCommand, botsStatus, botsText, setBotEnabled, run, BOTS, dailyCloseList, ceoReport, readBoard, leadCloserTick, renewalsTick, proofTick, referralTick, callBriefTick, paymentTick, nudgeTick, reviewTick, storyTick }
+module.exports = { morningSections, closeListLines, botActive, renewalStage, renewalProgress, renewalAsk, femOf, nudgeBatchInfo, nudgeBatchIds, askApproval, install, onDraftSent, registerLead, parseCloseCommand, handleCloseCommand, parseBotCommand, handleBotCommand, botsStatus, botsText, setBotEnabled, run, BOTS, dailyCloseList, ceoReport, readBoard, leadCloserTick, renewalsTick, proofTick, referralTick, callBriefTick, paymentTick, nudgeTick, reviewTick, storyTick }
