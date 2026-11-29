@@ -5037,6 +5037,11 @@ window.__hxAfter=function(sec){ var hx=document.getElementById('hx'); if(!hx||!D
       if(!nx&&box.querySelector('.hit')&&sessOf(DAY).length){ var dx=applySwaps(fxDays()[DAY]); box.querySelectorAll('.card.ex').forEach(function(c,i){ var e=dx&&dx.ex[i], hit=c.querySelector('.hit'); if(!e||!hit) return; var L=P.lifts&&P.lifts[e.ex], h=(L&&L.hist)||[], m=bulkMask(e.ex,h), td=0, tb=0; h.forEach(function(x,j){ if(x.d===TODAY){ td++; if(m.b[j]) tb++; } }); if(td&&tb===td) hit.remove(); }); }
     }catch(e){} return r; };
 })();
+
+/* ===== 29.11.26 (אביאל): כשכל אימוני השבוע הושלמו, כרטיס הפס הישן (#wkStrip) הופיע מתחת לבית החדש בנוסף לכרטיס "אימונים" — כפילות. בבית החדש (#hx) הוא מוסתר ===== */
+(function(){ try{ var st=document.createElement('style'); st.textContent='#hx ~ #wkStrip, body.hxon #wkStrip{display:none!important}'; document.head.appendChild(st);
+  var mark=function(){ document.body.classList.toggle('hxon', !!document.getElementById('hx')); };
+  mark(); new MutationObserver(function(){ mark(); var s=document.getElementById('wkStrip'); if(s&&document.getElementById('hx')) s.hidden=true; }).observe(document.getElementById('stack')||document.body,{childList:true}); }catch(e){} })();
 </script>
 <script>
 (function(){ var b=document.getElementById('thBtn'); if(!b) return;
