@@ -1642,7 +1642,7 @@ renderMenu=function(){
     if(b.note) card.classList.add('mnote'); });
   document.querySelectorAll('#menuBox .plain').forEach(function(p){ if(p.textContent.trim()==='+'){ p.className='plus'; p.textContent='ועוד'; } });
   var pick=ls('aviel_pick_'+TODAY,{});
-  wireAteLog(M); renderEatOut(M); renderShopBtn(M);
+  wireAteLog(M); renderShopBtn(M);
   document.querySelectorAll('#menuBox .meal').forEach(function(card){
     var meal=(card.querySelector('h3')||{}).textContent||'', seen={};
     card.querySelectorAll('.opt').forEach(function(o){
@@ -1896,9 +1896,7 @@ function techInput(){ if(TECH_IN) return TECH_IN; TECH_IN=document.createElement
   return TECH_IN; }
 document.addEventListener('click',function(ev){ var b=ev.target.closest('[data-tech]'); if(!b) return; var days=(P.program.blocks||[]).filter(function(x){ return x.ex&&x.ex.length; }), d=applySwaps(days[DAY]), e=d.ex[+b.dataset.tech]; TECH_EX=e?e.ex:''; techInput().click(); });
 
-/* ===== מה חדש באפליקציה (פעם אחת לכל גרסה) ===== */
-var WHATS_NEW={v:'2026-10-22',t:'מה חדש באפליקציה',l:['חלופה לכל תרגיל: לוחצים "חלופה" ועוברים עם החצים. אין מכשיר פנוי? בעיה פתורה.','בדיקת טכניקה: מצלמים 2–3 חזרות מכרטיס התרגיל, ואני עונה בהודעה קולית.','בתפריט אפשר לעבור בין האפשרויות עם חצים, ומה שבחרת עולה ראשון.','יומן אוכל חדש: טבעת קלוריות, ארוחות, אחרונים, והעתקת אתמול.','הרגלים יומיים ורצף ימים בכרטיס "היום שלך".']};
-function whatsNewHtml(){ if(ls('aviel_news_seen','')===WHATS_NEW.v) return ''; return '<div class="news"><div class="row"><b>'+esc(WHATS_NEW.t)+'</b><button type="button" class="linkbtn" id="newsX">הבנתי</button></div><ul>'+WHATS_NEW.l.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></div>'; }
+/* 29.11.26 (P25): כאן היה "מה חדש באפליקציה" (whatsNewHtml) — אף אחד לא קרא לו. הוסר */
 /* ===== השבוע שלך: סיכום קצר מהנתונים שכבר יש בטלפון ===== */
 function weekKeys(){ var ws=weekStart(), out=[]; for(var i=0;i<7;i++){ var d=new Date(ws.getTime()+i*864e5); var k=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); if(k>TODAY) break; out.push(k); } return out; }
 function recapHtml(){ var d=D||{}, wk=d.week||[], keys=weekKeys(), ws=weekStart().getTime(), p=P&&P.program, days=p&&p.blocks?p.blocks.filter(function(b){ return b.ex&&b.ex.length; }).length:0;
@@ -1930,7 +1928,6 @@ function renderExtras(el){ var x=document.getElementById('extras'), wf=document.
   /* למעלה: רק מה שדורש פעולה עכשיו. השקילה מעליהם. למטה: שבועי, אתגר, מדריכים ושאלה */
   x.innerHTML=videoMeetHtml()+payHtml()+guideSentHtml()+ctasksHtml()+firstWeekHtml()+consentHtml()+monthlyHtml()+bloodHtml()+suppHtml()+photoDueHtml()+reportHtml();
   x2.innerHTML=recapHtml()+boardHtml(); guidesHtml(); /* 28.10.26: שאלה לאביאל הוסרה (וואטסאפ), המדריכים בלשונית משלהם */
-  wireAsk(x2);
   wireMonthly(x); wireCtasks(x);
   wireBlood(x); var sx=x.querySelector('#suppX'); if(sx) sx.onclick=function(){ lsSet('aviel_supp_seen',INBOX.supp.at); renderExtras(document.getElementById('todayCard')); };
   /* 22.11.26 (אביאל): התוספים נכנסים לסימון היומי רק אחרי "קיבלתי" */
@@ -1968,30 +1965,7 @@ var REPORT=null;
 function reportHtml(){ var rp=REPORT||(INBOX&&INBOX.report); if(!rp||!rp.at) return ''; var age=(Date.now()-Date.parse(rp.at))/864e5; if(isNaN(age)||age>45) return '';
   return '<a class="news report" href="report.html?t='+encodeURIComponent(T)+'" target="_blank" rel="noopener"><div class="row"><b>הדוח החודשי שלך מוכן</b><small>'+esc(rp.m||'')+'</small></div><p>משקל, היקפים, שיאי כוח, התמדה, וכמה מילים ממני. פותחים ומתגאים.</p></a>'; }
 
-/* ===== אוכלים בחוץ היום? מנות מרשתות שמתאימות לערכי הארוחה שלה (מהמדריך של אביאל) ===== */
-var EATOUT=null, EO={chain:'',meal:''};
-function eoTargets(M){ var out=[]; (M&&M.blocks||[]).forEach(function(b){ if(!b.title) return; var v=mealVals(b); if(v) out.push({t:b.title,v:v}); });
-  if(!out.length){ var T=targets(); if(T['קלוריות']) out.push({t:'ארוחה עיקרית',v:{k:Math.round(T['קלוריות']*0.33),p:Math.round((T['חלבון']||T['קלוריות']*0.1)*0.33)}}); }
-  return out; }
-function renderEatOut(M){ return; /* 30.10.26 אביאל: לא בתפריט — זה שייך למדריכים */ var box=document.getElementById('menuBox'); if(!box||document.getElementById('eatout')) return; var tg=eoTargets(M); if(!tg.length) return;
-  var el=document.createElement('div'); el.id='eatout'; el.className='card eo'; box.appendChild(el); drawEatOut(tg); }
-function eoPortion(v){ var m=String(v||'').match(/^(\d+(?:\.\d+)?)\s*g$/i); return m?Math.round(+m[1])+' ג׳':String(v||''); } /* "591.6g" → "592 ג׳" */
-function drawEatOut(tg){ var el=document.getElementById('eatout'); if(!el) return; if(!EO.meal) EO.meal=tg[0].t;
-  var cur=tg.filter(function(x){ return x.t===EO.meal; })[0]||tg[0];
-  var h='<div class="row"><h3>אוכלים בחוץ היום?</h3><span class="sub">מנות שמתאימות לערכי הארוחה</span></div>'+
-    '<div class="chips">'+tg.map(function(x){ return '<button type="button" class="chip" data-eom="'+esc(x.t)+'" aria-pressed="'+(x.t===cur.t)+'">'+esc(x.t.replace(/\s*\(.*\)$/,''))+'</button>'; }).join('')+'</div>';
-  if(!EATOUT){ h+='<div class="sub" style="margin-top:8px">טוען את המדריך…</div>'; el.innerHTML=h; fetch('data/eating-out.json').then(function(r){ return r.json(); }).then(function(d){ EATOUT=d; drawEatOut(tg); }).catch(function(){ el.innerHTML=h+'<div class="sub">המדריך לא נטען כרגע.</div>'; }); wireEo(el,tg); return; }
-  var chains=[]; EATOUT.forEach(function(x){ if(chains.indexOf(x[0])<0) chains.push(x[0]); }); if(!EO.chain) EO.chain=chains[0];
-  h+='<div class="chips" style="margin-top:6px">'+chains.map(function(c){ return '<button type="button" class="chip" data-eoc="'+esc(c)+'" aria-pressed="'+(c===EO.chain)+'">'+esc(c)+'</button>'; }).join('')+'</div>';
-  var tk=cur.v.k, tp=cur.v.p||0;
-  var list=EATOUT.filter(function(x){ return x[0]===EO.chain&&x[4]>0; }).map(function(x){ var dk=Math.abs(x[4]-tk)/tk, dp=tp?Math.max(0,(tp-x[5])/tp):0; return {x:x,sc:dk+dp*0.8}; }).sort(function(a,b){ return a.sc-b.sc; }).slice(0,6);
-  h+='<div class="sub" style="margin:8px 0 4px">היעד לארוחה: כ-'+tk+' קק״ל'+(tp?' ו-'+tp+' גרם חלבון':'')+'. הכי קרוב קודם:</div>'+list.map(function(o,i){ var x=o.x, over=x[4]>tk*1.15; return '<div class="eorow"><div class="eon"><b>'+esc(x[2])+'</b><small>'+esc(x[1])+(x[3]?' · '+esc(eoPortion(x[3])):'')+'</small></div><div class="eov'+(over?' over':'')+'"><b class="num">'+x[4]+'</b><small>קק״ל · '+Math.round(x[5])+' ג׳ חלבון</small></div><button type="button" class="ghost sm" data-eoeat="'+i+'">אכלתי</button></div>'; }).join('')+
-    '<div class="swaphint">מנה שחורגת ביותר מ-15% מסומנת באדום. תמיד עדיף חלבון גבוה ורוטב בצד.</div>';
-  el.innerHTML=h; wireEo(el,tg,list,cur); }
-function wireEo(el,tg,list,cur){ el.querySelectorAll('[data-eom]').forEach(function(b){ b.onclick=function(){ EO.meal=b.dataset.eom; drawEatOut(tg); }; });
-  el.querySelectorAll('[data-eoc]').forEach(function(b){ b.onclick=function(){ EO.chain=b.dataset.eoc; drawEatOut(tg); }; });
-  el.querySelectorAll('[data-eoeat]').forEach(function(b){ b.onclick=function(){ var o=list&&list[+b.dataset.eoeat], x=o&&o.x; if(!x) return; b.disabled=true; var ml=/בוקר/.test(cur.t)?'בוקר':/צהר/.test(cur.t)?'צהריים':/ערב/.test(cur.t)?'ערב':'ביניים';
-    api('food',{f:x[2]+' ('+x[0]+')',g:0,k:x[4],p:x[5],c:x[6],fat:x[7],m:ml}).then(function(r){ FDAY=r; toast('נרשם ביומן: '+x[4]+' קק״ל'); if(typeof renderFood==='function') renderFood(); }).catch(function(e){ b.disabled=false; toast(e.message||'לא נרשם',1); }); }; }); }
+/* 29.11.26 (P25): כאן היה "אוכלים בחוץ היום?" בתפריט — כבוי מאז 30.10 (renderEatOut חזר מיד). הוסר */
 
 /* ===== בדיקות דם: בתחילת הליווי שולחים קובץ (PDF/צילום) ואפשר להקליד ערכים; הניתוח וההמלצות חוזרים לכאן ===== */
 var BLOOD_M=[['vitd','ויטמין D'],['b12','B12'],['ferritin','פריטין'],['hb','המוגלובין'],['iron','ברזל'],['folate','חומצה פולית'],['mg','מגנזיום'],['tsh','TSH'],['glucose','גלוקוז בצום'],['hba1c','HbA1c'],['ldl','LDL'],['hdl','HDL'],['trig','טריגליצרידים'],['crp','CRP'],['alt','ALT'],['creat','קריאטינין']];
@@ -2079,20 +2053,7 @@ var GUIDES=null, GUIDES_TRIED=false;
 function guidesHtml(){ if(!GUIDES_TRIED&&typeof api==='function'){ GUIDES_TRIED=true; api('guides',{}).then(function(r){ GUIDES=r||[]; renderGuides(); }).catch(function(){ GUIDES=[]; renderGuides(); }); }
   if(!GUIDES||!GUIDES.length) return '';
   return '<div class="news guides"><div class="row"><b>המדריכים של אביאל</b><small>'+GUIDES.length+' מדריכים</small></div>'+GUIDES.map(function(g){ return '<a class="gd" target="_blank" rel="noopener" href="'+esc(g.u)+'"><span><b>'+esc(g.t)+'</b>'+(g.d?'<small>'+esc(g.d)+'</small>':'')+'</span><i>פתיחה</i></a>'; }).join('')+'</div>'; }
-/* ===== השיחה עם אביאל: שאלה מתוך האפליקציה והתשובות שלו באותו שרשור (במקום לחפש בוואטסאפ) ===== */
-var CHAT=null, CHAT_TRIED=false, ASKD='', CHAT_ALL=false, ASK_BUSY=false;
-function chatAgo(at){ var t=Date.parse(at); if(isNaN(t)) return ''; var m=Math.round((Date.now()-t)/60000); if(m<2) return 'עכשיו'; if(m<60) return 'לפני '+m+' דק׳'; var h=Math.round(m/60); if(h<24) return 'לפני '+h+' שע׳'; var d=Math.round(h/24); return d===1?'אתמול':'לפני '+d+' ימים'; }
-function askHtml(){ return ''; }
-function askHtmlOld(){ if(!CHAT_TRIED&&typeof api==='function'){ CHAT_TRIED=true; api('chat',{}).then(function(r){ CHAT=(r&&r.list)||[]; if(CHAT.length) renderExtras(document.getElementById('todayCard')); }).catch(function(){}); }
-  var ALL=CHAT||[], more=CHAT_ALL?0:Math.max(0,ALL.length-6), L=CHAT_ALL?ALL:ALL.slice(-6), has=L.length>0;
-  return '<div class="news ask"><div class="row"><b>'+(has?'השיחה עם אביאל':'שאלה לאביאל')+'</b><small>מגיע ישר אליו</small></div>'+
-    (more?'<button type="button" class="linkbtn" id="chatMore" style="margin-top:6px">הודעות קודמות ('+more+')</button>':'')+(has?'<div class="chat" role="log" aria-label="השיחה עם אביאל">'+L.map(function(x){ var me=x.f==='c'; return '<div class="cb'+(me?' me':'')+'"><div>'+esc(x.t||'')+(x.v?(x.d?' <i>· '+x.d+' שנ׳</i>':' <i>(הודעה קולית)</i>'):'')+(x.vid?' <button type="button" class="linkbtn cvp" data-vid="'+esc(x.vid)+'">השמעה</button>':'')+'</div><small>'+(me?'אני':'אביאל')+' · '+chatAgo(x.at)+'</small></div>'; }).join('')+'</div>':'')+
-    '<form id="askF" class="askf"><textarea id="askQ" rows="2" placeholder="'+(has?'כותבים לאביאל':'למשל: אפשר להחליף את האורז בצהריים בפסטה?')+'">'+esc(ASKD)+'</textarea><div class="askrow"><button type="submit"'+(ASK_BUSY?' disabled':'')+'>'+(ASK_BUSY?'שולח…':'שליחה')+'</button>'+(VN_OK?'<button type="button" id="askMic" class="mic" aria-label="הקלטת הודעה קולית לאביאל"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12z"/></svg><span>קולית</span></button>':'')+'</div></form></div>'; }
-function wireAsk(x){ var f=x.querySelector('#askF'); if(!f) return; var ta=x.querySelector('#askQ'); ta.oninput=function(){ ASKD=ta.value; }; wireChatVoice(x); var cm=x.querySelector('#chatMore'); if(cm) cm.onclick=function(){ CHAT_ALL=true; renderExtras(document.getElementById('todayCard')); }; wireMic(x);
-  f.onsubmit=function(e){ e.preventDefault(); if(ASK_BUSY) return; var q=ta.value.trim(); if(q.length<3){ toast('כותבים שאלה',1); return; } var b=f.querySelector('button'); b.disabled=true; ASK_BUSY=true;
-  api('question',{q:q}).then(function(){ ASK_BUSY=false; ASKD=''; try{ ta.blur(); }catch(e){} CHAT=(CHAT||[]).concat([{at:new Date().toISOString(),f:'c',t:q}]); renderExtras(document.getElementById('todayCard')); toast('נשלח לאביאל. התשובה תגיע לכאן ותקפוץ לך בטלפון'); }).catch(function(er){ ASK_BUSY=false; var b2=document.querySelector('#askF button[type=submit]'); if(b2){ b2.disabled=false; b2.textContent='שליחה'; } b.disabled=false; toast(er.message||'לא נשלח',1); }); }; }
-/* רענון בזמן הקלדה בשיחה (חזרה לאפליקציה, תשובה שהגיעה) מחכה שהמקלדת תיסגר — אחרת הטקסט והמקלדת קופצים */
-var _rexAsk=renderExtras, REX_WAIT=false; renderExtras=function(el){ var a=document.activeElement; if(a&&a.id==='askQ'){ if(!REX_WAIT){ REX_WAIT=true; (function wait(){ setTimeout(function(){ var b=document.activeElement; if(b&&b.id==='askQ') return wait(); REX_WAIT=false; renderExtras(el); },700); })(); } return; } return _rexAsk.apply(this,arguments); };
+/* 29.11.26 (P25): כאן היו השיחה עם אביאל בתוך האפליקציה (askHtmlOld, wireAsk, chatAgo) וההמתנה לשדה askQ — מאז 28.10 askHtml החזיר ריק ושום דבר לא בנה את הטופס. הוסר */
 
 /* ===== מטרות והתקדמות: פס יעד, משקל/צעדים/היקפים, שבועי/חודשי/הכל, גרף חלק ===== */
 var MONF=['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
@@ -2385,29 +2346,7 @@ function ciExtraRender(){ var f=document.getElementById('ciForm'), L=INBOX&&INBO
   f.querySelectorAll('.ciqx').forEach(function(x){ x.remove(); }); var anchor=f.querySelector('label[for="ciNote"]');
   L.forEach(function(q,i){ var w=document.createElement('div'); w.className='ciqx'; w.innerHTML='<label class="q" for="ciq'+i+'">'+esc(q)+'</label><input id="ciq'+i+'" class="ciqin" data-ciq="'+esc(q)+'" maxlength="300" autocomplete="off">'; f.insertBefore(w,anchor); }); }
 
-/* ===== הודעה קולית לאביאל: לחיצה מתחילה הקלטה, לחיצה שנייה שולחת (עד 60 שנ׳) ===== */
-var VN_OK=!!(window.MediaRecorder&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia), VN=null;
-function vnMime(){ var c=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg']; for(var i=0;i<c.length;i++){ try{ if(MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(c[i])) return c[i]; }catch(e){} } return ''; }
-function micUi(){ var b=document.getElementById('askMic'); if(!b) return; var l=b.querySelector('span');
-  if(VN&&VN.sending){ b.disabled=true; b.classList.remove('rec'); l.textContent='שולח…'; }
-  else if(VN&&VN.rec&&VN.rec.state==='recording'){ b.disabled=false; b.classList.add('rec'); var s2=Math.round((Date.now()-VN.t0)/1000); l.textContent='עצירה ושליחה · 0:'+('0'+s2).slice(-2); }
-  else { b.disabled=false; b.classList.remove('rec'); l.textContent='קולית'; } }
-function wireMic(x){ var b=x.querySelector('#askMic'); if(!b) return; micUi(); /* הכפתור נבנה מחדש ברינדור — המצב נשמר ב-VN ומוצג מחדש */
-  var stopAll=function(v){ if(v&&v.stream) v.stream.getTracks().forEach(function(t){ t.stop(); }); clearInterval(v&&v.tick); clearTimeout(v&&v.cap); };
-  b.onclick=function(){ if(VN&&VN.sending) return;
-    if(VN&&VN.rec&&VN.rec.state==='recording'){ VN.rec.stop(); return; }
-    navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){ var mt=vnMime(), rec; try{ rec=mt?new MediaRecorder(stream,{mimeType:mt}):new MediaRecorder(stream); }catch(e){ rec=new MediaRecorder(stream); }
-      var v=VN={rec:rec,stream:stream,chunks:[],t0:Date.now()};
-      v.tick=setInterval(micUi,500); v.cap=setTimeout(function(){ if(rec.state==='recording') rec.stop(); },60000);
-      rec.ondataavailable=function(e){ if(e.data&&e.data.size) v.chunks.push(e.data); };
-      rec.onstop=function(){ var dur=Math.round((Date.now()-v.t0)/1000), type=(rec.mimeType||mt||'audio/mp4').split(';')[0], blob=new Blob(v.chunks,{type:type}); stopAll(v);
-        if(dur<1||blob.size<800){ if(VN===v) VN=null; micUi(); toast('ההקלטה קצרה מדי',1); return; }
-        v.sending=true; micUi(); var fr=new FileReader(); fr.onload=function(){
-          fetch(API,{method:'POST',body:JSON.stringify({api:'voicenote',t:T,p:{audio:fr.result,dur:dur}})}).then(function(r){ return r.json(); }).then(function(j){ if(!j.ok) throw new Error(j.error||'לא נשלח');
-            CHAT=(CHAT||[]).concat([{at:new Date().toISOString(),f:'c',t:'הודעה קולית',v:1,d:dur}]); if(VN===v) VN=null; renderExtras(document.getElementById('todayCard')); toast('ההודעה הקולית נשלחה לאביאל'); })
-          .catch(function(er){ if(VN===v) VN=null; micUi(); toast(er&&er.name==='TypeError'?'אין חיבור לאינטרנט. נסו שוב בעוד רגע.':(er&&er.message)||'לא נשלח, נסו שוב',1); }); }; fr.readAsDataURL(blob); };
-      rec.start(1000); micUi(); })
-    .catch(function(){ toast('צריך לאשר גישה למיקרופון בהגדרות הדפדפן',1); }); }; }
+/* 29.11.26 (P25): כאן הייתה הודעה קולית לאביאל מתוך השיחה (כפתור askMic) — נבנתה רק בשיחה שהוסרה. הוסר */
 
 /* ===== פגישת וידאו עם אביאל (למתאמנים אונליין): מופיע ביום הפגישה ויום לפניה ===== */
 function videoMeetHtml(){ if(!INBOX||!INBOX.video||!D||!D.meeting||!D.meeting.date) return ''; var g=Math.round((new Date(D.meeting.date+'T12:00:00')-new Date(TODAY+'T12:00:00'))/864e5); if(g<0||g>1) return '';
@@ -2440,7 +2379,7 @@ function wireCtasks(x){ x.querySelectorAll('[data-ctid]').forEach(function(b){ b
 var BACK_AT=Date.now();
 document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden'){ BACK_AT=Date.now(); return; }
   if(trkYmd(new Date())!==TODAY){ location.reload(); return; } /* האפליקציה נשארה פתוחה מאתמול: התאריך, הסטים והמשימות מתחילים מהיום */
-  if(Date.now()-BACK_AT<60000||!D) return; INBOX_TRIED=false; CHAT_TRIED=false; CT_TRIED=false; try{ renderTodayCard(); }catch(e){} });
+  if(Date.now()-BACK_AT<60000||!D) return; INBOX_TRIED=false; CT_TRIED=false; try{ renderTodayCard(); }catch(e){} });
 
 /* ===== אחוז שומן (מהמשקל החכם): כרטיס בלשונית ההתקדמות, אחרי ההיקפים ===== */
 var BF=null, BF_TRIED=false;
@@ -2456,15 +2395,7 @@ function bfEnsure(){ /* 1.11.26 (אביאל): כרטיס אחוז השומן ה�
     api('bodyfat',{v:v}).then(function(r){ BF=r||BF; bfEnsure(); }).catch(function(er){ BF=prev; bfEnsure(); toast(er.message||'לא נשמר',1); }); }; }
 var _renderBF=render; render=function(){ _renderBF.apply(this,arguments); try{ bfEnsure(); }catch(e){} };
 
-/* ===== השמעת הודעה קולית ישנה מאביאל מתוך השיחה (לחיצה ראשונה טוענת ומנגנת, ואם הטלפון חוסם — לחיצה שנייה מנגנת) ===== */
-var CVA={}, CVP=null, CVL={};
-function wireChatVoice(x){ x.querySelectorAll('.cvp').forEach(function(b){ var id=b.dataset.vid, cur=function(){ return document.querySelector('.cvp[data-vid="'+id+'"]')||b; };
-  if(CVL[id]){ b.disabled=true; b.textContent='טוען…'; } else if(CVA[id]&&!CVA[id].paused) b.textContent='עצירה';
-  b.onclick=function(){ var a=CVA[id]; if(CVL[id]) return;
-  if(CVP&&CVP!==a){ CVP.pause(); } if(a&&!a.paused){ a.pause(); cur().textContent='השמעה'; return; } if(a){ CVP=a; a.play().then(function(){ cur().textContent='עצירה'; }).catch(function(){}); return; }
-  CVL[id]=1; b.disabled=true; b.textContent='טוען…'; api('voice',{id:id}).then(function(r){ CVL[id]=0; var c=cur(); c.disabled=false; if(!r||!r.b64){ c.textContent='השמעה'; toast('ההודעה לא נמצאה',1); return; }
-    a=CVA[id]=new Audio('data:'+(r.mime||'audio/mp4')+';base64,'+r.b64); a.onended=function(){ cur().textContent='שוב'; }; if(CVP&&CVP!==a) CVP.pause(); CVP=a;
-    a.play().then(function(){ cur().textContent='עצירה'; }).catch(function(){ cur().textContent='השמעה'; }); }).catch(function(e){ CVL[id]=0; var c=cur(); c.disabled=false; c.textContent='השמעה'; toast(e.message||'לא נטען',1); }); }; }); }
+/* 29.11.26 (P25): כאן הייתה השמעת הקלטות מתוך השיחה (.cvp) — נבנו רק בשיחה שהוסרה. הוסר */
 
 /* ===== תשלום (רק כשאביאל מפעיל): יתרה מהלוח וכפתור לדף התשלום הקבוע שלו ===== */
 function payHtml(){ var p=D&&D.pay; if(!p||!(Number(p.bal)>0)||!/^https:\/\//.test(String(p.link||''))) return '';
@@ -4988,6 +4919,123 @@ window.__hxAfter=function(sec){ var hx=document.getElementById('hx'); if(!hx||!D
   function mark(){ try{ if(typeof INBOX==='undefined'||!INBOX||!INBOX.at||typeof api0!=='function') return; var at=String(INBOX.at); if(ls('aviel_inbox_rr','')===at) return; lsSet('aviel_inbox_rr',at); send(at).catch(function(){}); }catch(e){} }
   document.addEventListener('click',function(e){ try{ var b=e.target&&e.target.closest&&e.target.closest('#inboxX,#vPlay'); if(b) mark(); }catch(er){} },true);
   document.addEventListener('visibilitychange',function(){ try{ if(document.visibilityState!=='visible') return; var p=ls('aviel_inbox_rrp',''); if(p&&p===ls('aviel_inbox_rr','')){ lsSet('aviel_inbox_rrp',''); send(p).catch(function(){}); } }catch(e){} });
+})();
+
+/* ===== 29.11.26 (אביאל, P25): בונים נסתרים בבית לא רצים. הטבעת הישנה (homeRing) נכתבה לתוך #todayCard, שמוסתר תמיד בבית (display:none מ-3.11) ונבנה לפני #wForm שבבית.
+   כשהבית העליון (#hx) קיים — לא בונים אותה. homeWorkout ו-wkStrip נשארים: #coordRow נתלה אחרי #hWo, ו-wkStrip מופיע ככרטיס גלוי כשכל האימונים בוצעו ===== */
+(function(){ if(typeof homeRing!=='function') return; var _hRing=homeRing; homeRing=function(){ if(document.getElementById('hx')) return; return _hRing.apply(this,arguments); }; })();
+
+/* ===== 29.11.26 (אביאל, P06): "כבר התאמנתי" — רישום המשקלים של אימון שלם באישור אחד.
+   קישור שקט "לרשום משקלים של אימון שלם" מתחת לכרטיס "הבא בתור" ובתוך אימון פתוח — רק כשיש תוכנית, אין סטים היום באימון הזה, לא בחודש חסד ולא באמצע אימון.
+   דף אחד: שורה לכל תרגיל עם המשקל והחזרות של הפעם הקודמת (לא היעד המוגדל), +/-, ו"לא עשיתי". שמירה = סט אמיתי לכל סט, דרך התור (עובד גם בלי קליטה), עם bulk:1.
+   המזהים נשמרים ב-aviel_bulk, וההתקדמות לא מעלה משקל בגלל סטים כאלה (אפשר להישאר, לא לעלות). ביטול הסימון של אותו אימון באותו יום — מציע למחוק גם את הסטים ===== */
+(function(){ var BK='aviel_bulk', DK='aviel_bulk_draft', BUSY=false, DEL_BUSY=false;
+  function bl(){ var a=ls(BK,[]); return Array.isArray(a)?a:[]; }
+  function blSave(a){ var lim=trkYmd(new Date(Date.now()-120*864e5)); lsSet(BK,a.filter(function(x){ return x&&x.d>=lim; }).slice(-800)); }
+  function nid(){ return 'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+  function num(v){ var n=parseFloat(String(v==null?'':v).replace(',','.')); return isFinite(n)?n:NaN; }
+  function r2(x){ return Math.round(x*100)/100; }
+  /* אילו רשומות בהיסטוריה של תרגיל נרשמו כאימון שלם: לפי מזהה (רשומה מקומית) או לפי יום+משקל+חזרות, בספירה (מהשרת אין מזהה) */
+  function bulkMask(exName,hist){ var k=exKey(exName), mine=bl().filter(function(x){ return x.ex===k; }), out={b:{},n:0}; if(!mine.length||!hist) return out;
+    var ids={}, cnt={}; mine.forEach(function(x){ ids[x.id]=1; var s=x.d+'|'+(+x.kg)+'|'+(+x.reps); cnt[s]=(cnt[s]||0)+1; });
+    hist.forEach(function(x,i){ if(x.id&&ids[x.id]){ out.b[i]=1; out.n++; var s=x.d+'|'+(+x.kg)+'|'+(+x.reps); if(cnt[s]) cnt[s]--; } });
+    hist.forEach(function(x,i){ if(out.b[i]||x.id) return; var s=x.d+'|'+(+x.kg)+'|'+(+x.reps); if(cnt[s]>0){ cnt[s]--; out.b[i]=1; out.n++; } }); return out; }
+  window.__bulkMask=bulkMask;
+  /* ההתקדמות: אם הסשן האחרון נרשם כאימון שלם — ההחלטה לעלות מתקבלת רק מסטים שנרשמו בזמן אמת */
+  if(typeof sugg==='function'){ var _sgB=sugg; sugg=function(e,L){ var r=_sgB.apply(this,arguments); try{ if(!r||!r.up||!L||!L.hist||!e) return r; var m=bulkMask(e.ex,L.hist); if(!m.n) return r;
+      var prev=L.hist.filter(function(x){ return x.d&&x.d<TODAY; }); if(!prev.length) return r; var lastD=prev[prev.length-1].d, ses=[], lastBulk=false;
+      L.hist.forEach(function(x,i){ if(x.d===lastD){ ses.push(x); if(m.b[i]) lastBulk=true; } }); if(!lastBulk) return r;
+      var top=Math.max.apply(null,ses.map(function(x){ return +x.kg||0; })), L2={first:L.first,best:L.best,hist:L.hist.filter(function(x,i){ return !m.b[i]; })}, s2=L2.hist.length?_sgB.call(this,e,L2):null;
+      if(s2&&s2.up&&+s2.kg>top) return s2;
+      var atTop=ses.filter(function(x){ return +x.kg===top; }), minR=Math.min.apply(null,atTop.map(function(x){ return +x.reps||0; })), R=/כשל/.test(e.r||'')?null:rng(e.r), PA=repsArr(e.r), reps=PA?PA[0]:(R?Math.max(R[0],Math.min(R[1],minR)):minR);
+      if(!(top>=0)||!(reps>0)) return r;
+      return {kg:top,reps:reps,why:'אותו משקל כמו בפעם הקודמת. את האימון הקודם רשמת אחריו, אז עולים במשקל אחרי אימון שנרשם סט אחרי סט',bulk:true}; }catch(er){ return r; } }; }
+  function dayEx(k){ var days=fxDays(), b=days[k]; if(!b) return []; var d=applySwaps(b); return (d.ex||[]).filter(function(e){ return !/חימום/.test(e.mu||''); }); }
+  function todayOf(e){ var L=P&&P.lifts&&P.lifts[e.ex]; return L&&L.hist?L.hist.filter(function(x){ return x.d===TODAY; }):[]; }
+  /* שורה לכל תרגיל: המשקל של הפעם הקודמת (מה שהוקלד עכשיו, אחרת הסט העליון בסשן הקודם, אחרת המשקל שסוכם), לא היעד המוגדל */
+  function rowsFor(k){ var out=[]; dayEx(k).forEach(function(e){ var L=P.lifts&&P.lifts[e.ex], hist=(L&&L.hist)||[], prev=hist.filter(function(x){ return x.d&&x.d<TODAY; }), li=(typeof LASTIN!=='undefined'&&LASTIN[e.ex])||null, kg=NaN, reps=NaN;
+      if(prev.length){ var lastD=prev[prev.length-1].d, ses=prev.filter(function(x){ return x.d===lastD; }), top=Math.max.apply(null,ses.map(function(x){ return +x.kg||0; })), at=ses.filter(function(x){ return +x.kg===top; })[0]; kg=top; reps=at?+at.reps:NaN; }
+      if(li&&isFinite(+li.kg)){ kg=+li.kg; if(+li.reps>0) reps=+li.reps; }
+      if(!isFinite(kg)){ var xk=P.exKg&&num(P.exKg[e.ex]); if(isFinite(xk)&&xk>=0) kg=xk; }
+      if(!isFinite(kg)) return; if(!(reps>0)){ var R=rng(e.r), PA=repsArr(e.r); reps=PA?PA[0]:(R?R[0]:10); }
+      var n=(parseInt(e.s,10)||3)-todayOf(e).length; if(n<=0) return;
+      out.push({ex:e.ex,mu:e.mu||'',n:n,kg:kg,reps:Math.round(reps),inc:incFor(e,kg)}); }); return out; }
+  function hasToday(k){ var dx=dayEx(k); for(var i=0;i<dx.length;i++){ if(todayOf(dx[i]).length) return true; } return false; }
+  function sessOf(k){ return bl().filter(function(x){ return x.d===TODAY&&x.day===k; }); }
+  function canBulk(k){ try{ if(!P||!P.program||P.noProg||P.program.file) return false; if(typeof D!=='undefined'&&D&&D.grace) return false; if(woGet()) return false;
+      if(k==null||k<0||!fxDays()[k]) return false; if(doneMap()[k]||hasToday(k)||sessOf(k).length) return false; return rowsFor(k).length>0; }catch(e){ return false; } }
+  window.__bulkCan=canBulk;
+  function draftGet(k){ var d=ls(DK,null); return d&&d.d===TODAY&&d.day===k&&d.rows?d.rows:{}; }
+  function draftPut(k,rows){ lsSet(DK,{d:TODAY,day:k,rows:rows}); }
+  var ST=document.createElement('style'); ST.textContent='.bkl{display:block;margin:10px auto 2px;padding:8px 4px;font-size:13.5px;font-weight:600;color:var(--mute);text-decoration:none;background:none;border:0;width:auto;min-height:0;box-shadow:none}.bkl:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px}'+
+    '.bks .sub{margin:0 0 12px}.bkls{display:flex;flex-direction:column;gap:8px;margin:0 0 4px}.bkr{background:var(--panel2);border-radius:16px;padding:10px 12px}.bkr.off{opacity:.5}.bkr .bkh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.bkr .bkh b{font-size:15px;font-weight:600;line-height:1.3;min-width:0}.bkr .bkh small{color:var(--mute);font-weight:500;font-size:12.5px;margin-inline-start:6px;white-space:nowrap}'+
+    '.sheet-in .bkr button.bkno{all:unset;box-sizing:border-box;flex:none;font-size:12.5px;font-weight:600;color:var(--mute);padding:6px 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;-webkit-tap-highlight-color:transparent}.sheet-in .bkr button.bkno[aria-pressed=true]{color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}.sheet-in .bkr button.bkno:focus-visible{outline:2px solid var(--gold)}'+
+    '.bkr .bkc{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bkr.off .bkc{display:none}.bkst{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;background:var(--panel);border-radius:12px;min-width:0}.bkst label{grid-column:1/-1;font-size:11.5px;color:var(--mute);text-align:center;padding-top:5px}'+
+    '.bkst input{all:unset;box-sizing:border-box;width:100%;min-width:0;text-align:center;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;padding:4px 0 7px;color:var(--text)}.bkst input:focus-visible{box-shadow:inset 0 -2px 0 var(--gold)}'+
+    '.sheet-in .bkst button{all:unset;box-sizing:border-box;width:36px;height:38px;display:grid;place-items:center;font-size:20px;font-weight:500;color:var(--text);border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}.sheet-in .bkst button:active{background:var(--panel2)}.sheet-in .bkst button:focus-visible{outline:2px solid var(--gold)}'+
+    '.bks .bksum{font-size:13px;color:var(--mute);text-align:center;margin:12px 0 0}.bks .installbtn{margin-top:10px}.bks .linkbtn{display:block;margin:12px auto 0;width:auto;min-height:0;font-size:13.5px}'; document.head.appendChild(ST);
+  function stepper(i,f,lab,val){ return '<div class="bkst"><label for="bk'+f+i+'">'+lab+'</label><button type="button" data-st="'+i+'|'+f+'|1" aria-label="'+lab+' יותר">+</button><input id="bk'+f+i+'" data-in="'+i+'|'+f+'" inputmode="'+(f==='kg'?'decimal':'numeric')+'" value="'+esc(val)+'" autocomplete="off"><button type="button" data-st="'+i+'|'+f+'|-1" aria-label="'+lab+' פחות">−</button></div>'; }
+  function open(k){ if(BUSY) return; var rows=rowsFor(k); if(!rows.length){ toast('אין עוד משקלים מהפעם הקודמת לאימון הזה',1); return; }
+    var dr=draftGet(k); rows.forEach(function(r){ var o=dr[r.ex]; if(!o) return; if(isFinite(num(o.kg))) r.kg=num(o.kg); if(+o.reps>0) r.reps=+o.reps; r.skip=!!o.skip; if(o.kgT!=null) r.kgT=o.kgT; if(o.rT!=null) r.rT=o.rT; });
+    var save=function(){ var o={}; rows.forEach(function(r){ o[r.ex]={kg:r.kg,reps:r.reps,skip:!!r.skip,kgT:r.kgT,rT:r.rT}; }); draftPut(k,o); };
+    var h='<button type="button" class="shx" aria-label="סגירה">×</button><h2 id="bkT">אימון '+(k+1)+', כמו בפעם הקודמת</h2><div class="sub">אם עשית משהו אחרת, משנים כאן לפני השמירה</div><div class="bkls">'+rows.map(function(r,i){
+        return '<div class="bkr'+(r.skip?' off':'')+'" data-r="'+i+'"><div class="bkh"><b>'+esc(r.ex)+'<small>'+r.n+(r.n===1?' סט':' סטים')+'</small></b><button type="button" class="bkno" data-no="'+i+'" aria-pressed="'+(r.skip?'true':'false')+'">לא עשיתי</button></div><div class="bkc">'+stepper(i,'kg','ק״ג',r.kgT!=null?r.kgT:r.kg)+stepper(i,'reps','חזרות',r.rT!=null?r.rT:r.reps)+'</div></div>'; }).join('')+'</div><div class="bksum" id="bkSum"></div><button type="button" class="installbtn" id="bkGo">לשמור את האימון</button>';
+    var s=vSheet(h), inn=s.querySelector('.sheet-in'); inn.classList.add('bks'); s.setAttribute('aria-labelledby','bkT');
+    var sum=function(){ var on=rows.filter(function(r){ return !r.skip; }), n=on.reduce(function(a,r){ return a+r.n; },0), el=s.querySelector('#bkSum'), go=s.querySelector('#bkGo'); if(el) el.textContent=on.length?n+(n===1?' סט':' סטים')+(on.length===1?' בתרגיל אחד':' ב-'+on.length+' תרגילים'):'לא נבחר אף תרגיל'; if(go&&!BUSY) go.disabled=!on.length; };
+    var onk=function(ev){ if(ev.key==='Escape'&&document.getElementById('vSheet')===s){ document.removeEventListener('keydown',onk); vClose(); } }; document.addEventListener('keydown',onk);
+    s.querySelector('.shx').onclick=function(){ document.removeEventListener('keydown',onk); vClose(); };
+    s.querySelectorAll('[data-no]').forEach(function(b){ b.onclick=function(){ var r=rows[+b.dataset.no]; r.skip=!r.skip; b.setAttribute('aria-pressed',r.skip?'true':'false'); b.closest('.bkr').classList.toggle('off',r.skip); save(); sum(); }; });
+    s.querySelectorAll('[data-st]').forEach(function(b){ b.onclick=function(){ var a=b.dataset.st.split('|'), r=rows[+a[0]], f=a[1], dir=+a[2], inp=s.querySelector('[data-in="'+a[0]+'|'+f+'"]');
+      if(f==='kg'){ var v=isFinite(num(inp.value))?num(inp.value):r.kg, st=incFor({ex:r.ex},v)||2.5; v=r2(Math.max(0,Math.min(499,v+dir*st))); r.kg=v; r.kgT=null; inp.value=v; }
+      else { var n=parseInt(inp.value,10); if(!(n>0)) n=r.reps; n=Math.max(1,Math.min(100,n+dir)); r.reps=n; r.rT=null; inp.value=n; } save(); }; });
+    s.querySelectorAll('[data-in]').forEach(function(inp){ inp.addEventListener('focus',function(){ try{ inp.select(); }catch(e){} }); inp.addEventListener('input',function(){ var a=inp.dataset.in.split('|'), r=rows[+a[0]];
+      if(a[1]==='kg'){ r.kgT=inp.value; var v=num(inp.value); if(isFinite(v)&&v>=0&&v<500) r.kg=r2(v); } else { r.rT=inp.value; var n=parseInt(inp.value,10); if(n>=1&&n<=100) r.reps=n; } save(); }); });
+    s.querySelector('#bkGo').onclick=function(){ commit(k,rows,s,this); }; sum(); }
+  function commit(k,rows,s,btn){ if(BUSY) return; var on=rows.filter(function(r){ return !r.skip; }); if(!on.length){ toast('בוחרים לפחות תרגיל אחד',1); return; }
+    for(var i=0;i<on.length;i++){ var r=on[i], kv=r.kgT!=null&&r.kgT!==''?num(r.kgT):r.kg, rv=r.rT!=null&&r.rT!==''?parseInt(r.rT,10):r.reps; if(!(kv>=0&&kv<500)||!(rv>=1&&rv<=100)){ toast('בודקים משקל וחזרות ב'+r.ex,1); return; } r.kg=r2(kv); r.reps=rv; }
+    if(!canBulk(k)&&(hasToday(k)||sessOf(k).length)){ toast('כבר נרשמו היום סטים לאימון הזה',1); vClose(); try{ renderTrain(); }catch(e){} return; }
+    BUSY=true; btn.disabled=true; btn.textContent='שומר…'; var wot0=ls('aviel_wot',null), list=[], items=[];
+    on.forEach(function(r){ for(var j=0;j<r.n;j++) items.push({ex:r.ex,mu:r.mu,kg:r.kg,reps:r.reps,rir:null,id:nid(),d:TODAY,bulk:1}); });
+    /* המזהים נשמרים לפני השליחה: גם אם הדף נסגר באמצע, ההתקדמות יודעת שהם מאימון שלם */
+    var all=bl(); items.forEach(function(b){ all.push({id:b.id,ex:exKey(b.ex),d:TODAY,kg:b.kg,reps:b.reps,day:k}); }); blSave(all);
+    var chain=Promise.resolve(); items.forEach(function(b){ chain=chain.then(function(){ return api('lift',b); }).then(function(r){ if(r) P.lifts=normLifts(r); list.push(b.id); }); });
+    chain.then(function(){ done(k,items,wot0); },function(er){ /* בתור אין כישלון רגיל; אם בכל זאת — מה שלא נשלח יוצא מהרשימה, והטקסט נשאר בטיוטה */
+      var keep=list, a2=bl().filter(function(x){ return !(x.d===TODAY&&x.day===k&&keep.indexOf(x.id)<0&&items.some(function(b){ return b.id===x.id; })); }); blSave(a2);
+      BUSY=false; btn.disabled=false; btn.textContent='לשמור את האימון'; toast((er&&er.message)||'לא נשמר, נסו שוב',1); }); }
+  function done(k,items,wot0){ BUSY=false; try{ localStorage.removeItem(DK); }catch(e){}
+    try{ localStorage.removeItem('aviel_wo'); }catch(e){} try{ if(wot0) lsSet('aviel_wot',wot0); else localStorage.removeItem('aviel_wot'); }catch(e){} /* לא נכנסים למצב אימון ולא מודדים משך */
+    var m=ls('aviel_done',{}); m[k]=TODAY; lsSet('aviel_done',m); var u=ls('aviel_undone',{})||{}; if(u[k]!=null){ delete u[k]; lsSet('aviel_undone',u); }
+    try{ woPill(); }catch(e){} try{ SHOWALL=false; PICK_ON=true; var y=window.scrollY; renderTrain(); window.scrollTo(0,y); }catch(e){} try{ drawStrength(); }catch(e){} try{ renderTodayCard(); }catch(e){} try{ if(window.__hxBuild) window.__hxBuild(); }catch(e){}
+    toast('האימון נרשם');
+    var s=vSheet('<button type="button" class="shx" aria-label="סגירה">×</button><h2 id="bkT">האימון נרשם</h2><div class="sub">'+items.length+' סטים נשמרו'+(navigator.onLine?'':'. אין קליטה כרגע, הם יישלחו לבד כשתחזור')+'.</div><div class="wfeel" role="group" aria-label="איך היה האימון"><span>איך היה?</span>'+[[1,'קל מדי'],[2,'בדיוק'],[3,'קשה מדי']].map(function(o){ return '<button type="button" class="chip" data-wf="'+o[0]+'" aria-pressed="false">'+o[1]+'</button>'; }).join('')+'</div><button type="button" class="installbtn" id="bkOk">סגירה</button><button type="button" class="linkbtn" id="bkUndo">ביטול הרישום</button>');
+    s.querySelector('.sheet-in').classList.add('bks'); s.setAttribute('aria-labelledby','bkT'); s.querySelector('.shx').onclick=vClose; s.querySelector('#bkOk').onclick=vClose;
+    s.querySelectorAll('[data-wf]').forEach(function(b){ b.onclick=function(){ var f=+b.dataset.wf, prev=s.querySelector('[data-wf][aria-pressed="true"]'); s.querySelectorAll('[data-wf]').forEach(function(x){ x.setAttribute('aria-pressed',x===b?'true':'false'); });
+      toast(f===2?'מעולה. ככה זה אמור להרגיש':'נשמר. אביאל יראה ויכוון את האימון'); api('wfeel',{day:k+1,f:f}).catch(function(er){ s.querySelectorAll('[data-wf]').forEach(function(x){ x.setAttribute('aria-pressed',x===prev?'true':'false'); }); toast((er&&er.message)||'לא נשמר',1); }); }; });
+    var ub=s.querySelector('#bkUndo'); ub.onclick=function(){ if(ub.dataset.arm!=='1'){ ub.dataset.arm='1'; ub.textContent='למחוק את '+items.length+' הסטים? לחיצה נוספת'; return; } vClose(); undo(k,true); };
+    try{ s.querySelector('#bkOk').focus(); }catch(e){} }
+  /* מחיקה: liftdel לכל סט, לפי המזהה שלו. רק לסשן של היום — השרת מוצא סט לפי מזהה עד 6 שעות, ואחרת רק בין הסטים של היום */
+  function undo(k,unmark){ if(DEL_BUSY) return; var ses=sessOf(k); if(!ses.length) return; DEL_BUSY=true;
+    var chain=Promise.resolve(), gone=[]; ses.forEach(function(x){ chain=chain.then(function(){ return api('liftdel',{ex:x.ex,kg:x.kg,reps:x.reps,lid:x.id}); }).then(function(r){ if(r) P.lifts=normLifts(r); gone.push(x.id); }); });
+    var fin=function(er){ DEL_BUSY=false; blSave(bl().filter(function(x){ return gone.indexOf(x.id)<0; }));
+      if(unmark&&!er){ var m=ls('aviel_done',{}); if(m[k]===TODAY){ delete m[k]; lsSet('aviel_done',m); } }
+      try{ var y=window.scrollY; renderTrain(); window.scrollTo(0,y); }catch(e){} try{ drawStrength(); }catch(e){} try{ renderTodayCard(); }catch(e){} try{ if(window.__hxBuild) window.__hxBuild(); }catch(e){}
+      toast(er?((er&&er.message)||'חלק מהסטים לא נמחקו, נסו שוב'):'הסטים של אימון '+(k+1)+' נמחקו',!!er); };
+    chain.then(function(){ fin(null); },fin); }
+  window.__bulkUndo=undo;
+  /* ביטול סימון של אימון שנרשם היום כאימון שלם (מהרשימה או מכפתור הסיום) — שאלה אחת */
+  document.addEventListener('click',function(e){ var t=e.target; if(!(t&&t.closest&&(t.closest('[data-wun]')||t.closest('#finish')))) return;
+    setTimeout(function(){ try{ var dm=doneMap(), ask=null; fxDays().forEach(function(b,k){ if(ask==null&&!dm[k]&&sessOf(k).length&&ls('aviel_bulk_ask','')!==TODAY+'|'+k) ask=k; }); if(ask==null||document.getElementById('vSheet')) return;
+      lsSet('aviel_bulk_ask',TODAY+'|'+ask); var n=sessOf(ask).length;
+      var s=vSheet('<h2 id="bkT">הסימון בוטל</h2><div class="sub">את המשקלים של אימון '+(ask+1)+' רשמת אחרי האימון ('+n+' סטים).</div><button type="button" class="installbtn" id="bkDel">למחוק גם את הסטים שנרשמו</button><button type="button" class="linkbtn" id="bkKeep">להשאיר אותם</button>');
+      s.querySelector('.sheet-in').classList.add('bks'); s.setAttribute('aria-labelledby','bkT'); s.querySelector('#bkKeep').onclick=vClose; s.querySelector('#bkDel').onclick=function(){ this.disabled=true; vClose(); undo(ask,false); }; }catch(er){} },0); },true); /* בשלב הלכידה: הביטול ברשימה עוצר את האירוע */
+  /* הקישור: מתחת ל"הבא בתור" ברשימת האימונים, ובתוך אימון פתוח מעל כפתור הסיום */
+  var _rtBk=renderTrain; renderTrain=function(){ var r=_rtBk.apply(this,arguments); try{ var box=document.getElementById('progBox'); if(!box) return r; var old=box.querySelector('.bkl'); if(old) old.remove();
+      var nx=box.querySelector('.wnx[data-wp]'), fin=box.querySelector('#finish'), k=-1, at=null;
+      if(nx){ k=+nx.dataset.wp; at=nx; } else if(fin&&box.querySelector('form.setrow')){ k=DAY; at=fin; }
+      if(at&&canBulk(k)){ var b=document.createElement('button'); b.type='button'; b.className='linkbtn bkl'; b.textContent='לרשום משקלים של אימון שלם'; b.onclick=function(){ open(k); }; if(at===nx) nx.after(b); else fin.before(b); }
+      /* "יעד הושג היום" לא מופיע על סטים שנרשמו אחרי האימון */
+      if(!nx&&box.querySelector('.hit')&&sessOf(DAY).length){ var dx=applySwaps(fxDays()[DAY]); box.querySelectorAll('.card.ex').forEach(function(c,i){ var e=dx&&dx.ex[i], hit=c.querySelector('.hit'); if(!e||!hit) return; var L=P.lifts&&P.lifts[e.ex], h=(L&&L.hist)||[], m=bulkMask(e.ex,h), td=0, tb=0; h.forEach(function(x,j){ if(x.d===TODAY){ td++; if(m.b[j]) tb++; } }); if(td&&tb===td) hit.remove(); }); }
+    }catch(e){} return r; };
 })();
 </script>
 <script>
