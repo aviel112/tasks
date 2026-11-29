@@ -1,0 +1,15 @@
+const A = require('../auto-send'); let bad = 0
+const eq = (n, g, w) => { if (JSON.stringify(g) !== JSON.stringify(w)) { bad++; console.log('FAIL', n, '\n  got ', JSON.stringify(g), '\n  want', JSON.stringify(w)) } }
+eq('סגור אחשלי = סגירה', A.isClosure('סגורנאחשלי'), true)
+eq('קל פעמיים', A.isClosure('קל פעמיים'), true)
+eq('תודה מלך', A.isClosure('תודה מלך'), true)
+eq('שאלה אינה סגירה', A.isClosure('סבבה, מתי?'), false)
+eq('דיווח אינו סגירה', A.isClosure('עשיתי 4 אימונים השבוע'), false)
+eq('משפט ארוך אינו סגירה', A.isClosure('סבבה אבל אני רוצה לשנות את יום האימון'), false)
+eq('שגרתי קצר = מועמד', A.eligible({ risk: 'low', clientText: 'סיימתי אימון רגליים', draft: 'יפה מלך\nככה ממשיכים' }), true)
+eq('שאלה לא נשלחת לבד', A.eligible({ risk: 'low', clientText: 'אפשר להחליף תרגיל?', draft: 'כן מלך' }), false)
+eq('כסף לא נשלח לבד', A.eligible({ risk: 'low', clientText: 'העברתי בביט', draft: 'קיבלתי מלך' }), false)
+eq('מספר בטיוטה לא נשלח לבד', A.eligible({ risk: 'low', clientText: 'נשקלתי', draft: 'יפה, ירדת 2 קילו' }), false)
+eq('high לא נשלח', A.eligible({ risk: 'high', clientText: 'סיימתי', draft: 'יפה מלך' }), false)
+eq('יזומה לא נשלחת', A.eligible({ risk: 'low', clientText: 'x', draft: 'יפה מלך', initiated: true }), false)
+if (bad) { console.log(bad + ' בדיקות שליחה-לבד נכשלו'); process.exit(1) } else console.log('בדיקות סגירה ושליחה-לבד עברו')

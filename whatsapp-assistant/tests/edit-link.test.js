@@ -38,7 +38,7 @@ let fail = 0; const eq = (n, g, w) => { if (JSON.stringify(g) !== JSON.stringify
     const said = [], removed = [], D2 = { 7: { name: 'דני', text: 'דני, ההודעה', yesNo: true }, 8: { name: 'רוני', text: 'רוני, הודעה' } }
     const drafts = { resolveRef: (r) => Number(r), get: (i) => D2[i] || null, remove: (i) => { removed.push(i); delete D2[i] }, findByAlert: () => null, latestId: () => null, pendingIds: () => [] }
     const client = { sendMessage: async (to, t) => { said.push(t) } }, config = { owner: 'OWN' }, toWhatsApp = (t) => t, dqLoad = () => ({}), bump = () => {}
-    let AMBIG = null, lastOfferedDraftId = null, prevOfferedDraftId = null
+    let AMBIG = null, OWN_WAIT = null; const draftQueueTick = () => {}; let lastOfferedDraftId = null, prevOfferedDraftId = null
     const H2 = eval('(' + hsrc.replace('async function handleDraftCommand', 'async function') + '\n return null })')
     await H2({}, { type: 'send', ref: '7', option: 2 }); eq('2 על שאלת כן/לא = ביטול', [removed, said], [[7], ['בוטל. לא שלחתי כלום לדני.']])
     const r8 = await H2({}, { type: 'send', ref: '8', option: 2 }); eq('טיוטה רגילה — 2 לא הופך לביטול', removed, [7]) }

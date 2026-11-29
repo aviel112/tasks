@@ -42,7 +42,7 @@ const P = (n, ph) => ({ name: n, phone: ph, chat_jid: ph + '@lid', text: 'נוס
   // 1) טיוטה מוצגת → שתי הודעות מידע מחכות; אביאל מטפל → יוצאות יחד בהודעה אחת, והטיוטה הבאה לא באותה שנייה
   await scenario({ 1: P('עידן', '972501111111'), 2: P('שני', '972502222222') }, async ({ client, draftQueuePush, draftQueueTick, HOLD, T, out, D }) => {
     draftQueuePush(1, 'IDAN'); draftQueuePush(2, 'SHANI'); await T()
-    eq('טיוטה ראשונה מוצגת, עם קישור לעריכה בשורה האחרונה', out.length === 1 && out[0].startsWith('IDAN') && out[0].trim().split('\n').pop().startsWith('לערוך ולשלוח בעצמך: https://wa.me/972501111111?text='), true)
+    eq('טיוטה ראשונה מוצגת, בלי קישור עריכה (29.11.26: *3* = תשובה משלך)', out.length === 1 && out[0].startsWith('IDAN') && !/wa\.me/.test(out[0]), true)
     let resolved = 0
     client.sendMessage('OWN', '​*שקטים יומיים ומעלה*\nיהלי (12 ימים)').then(() => resolved++)
     client.sendMessage('OWN', '​*לא התאמנו*\nשחף: עוד לא התאמן/ה').then(() => resolved++)

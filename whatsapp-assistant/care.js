@@ -228,7 +228,7 @@ function closeTopic(name, topic) { const st = load(); const today = new Date().t
 // ===== 26.11.26 (אביאל: "תכין לי הודעות לכל מי שצריך, שיראה ענייני"): סבב אחד על כל הפעילים.
 // לכל מתאמן: נתוני השבוע מהלוח → המוח מחליט אם יש סיבה עניינית להודעה (לא נכנס, לא נשקל, לא רשם, ניצחון אמיתי). רק אז טיוטה לתור.
 // מדלג על: מושהים (stops.js), משפחה/בדיקה, מי שיש לו טיוטה פתוחה, מי שדיברתם איתו היום, ומי שקיבל טיוטת סבב ב-3 הימים האחרונים
-async function roundAll({ max = 12 } = {}) {
+async function roundAll({ max = 25 } = {}) {
   const st = load(); st.round = st.round || {}; const today = D.today(); let made = 0
   const list = (await D.coachApi('dashboardList')) || {}, L = {}; (list.clients || []).forEach((x) => { L[x.name] = x })
   const modes = (await D.coachApi('dashboardTrackModes').catch(() => null)) || {} // תפריט = לא רושמים אוכל, אז לא מציקים על רישום
@@ -253,7 +253,7 @@ async function roundAll({ max = 12 } = {}) {
     if (!dec || !dec.need || !dec.topic) continue
     const id = await D.alertWithDraft({ title: 'סבב', who, headline: String(dec.why || dec.topic).slice(0, 100),
       situation: `סבב בדיקה של אביאל על כל המתאמנים. הנתונים של ${first(c.name)}:\n${facts}\nהנושא שנבחר: ${dec.topic}.`,
-      extraRules: `הודעה עניינית וקצרה (2–3 שורות) בקול של אביאל, על נושא אחד בלבד: ${dec.topic}. נתון אמיתי אחד מהנתונים למעלה, צעד אחד פשוט, ושאלה אחת בסוף. בלי תשלומים, בלי פגישות, בלי נזיפה, בלי להמציא מספרים.`, hold: true, noQuote: true }).catch((e) => { D.log('[care-round] ' + e.message); return null })
+      extraRules: `הודעה עניינית וקצרה (2–3 שורות) בקול של אביאל, על נושא אחד בלבד: ${dec.topic}. נתון אמיתי אחד מהנתונים למעלה, צעד אחד פשוט, ושאלה אחת בסוף. 29.11.26 (אביאל: "שלא משתמעות לשתי פנים"): ניסוח חד-משמעי — לכתוב בדיוק מה לעשות ומתי (למשל "מחר בבוקר אחרי השירותים, לפני אוכל"), בלי רמזים, בלי אירוניה, בלי משפט שאפשר לקרוא כביקורת או כנזיפה, ושאלת הסיום עונים עליה בכן/לא או במספר. בלי תשלומים, בלי פגישות, בלי נזיפה, בלי להמציא מספרים.`, hold: true, noQuote: true }).catch((e) => { D.log('[care-round] ' + e.message); return null })
     if (id) made++
   }
   return made

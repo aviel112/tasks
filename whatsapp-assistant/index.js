@@ -14,12 +14,14 @@ let LAST_AUTO_CAT = { cat: '', at: 0 } // 23.11.26 (אביאל: "שולח בכפ
 const RECENT_AUTO = [] // 23.11.26: הודעות אוטומטיות אחרונות לאביאל (דוחות, טיוטות, התראות) — כדי שהמוח יבין על מה הוא עונה
 const CHAT_ALS = new AsyncLocalStorage() // 23.11.26: מה שנשלח בתוך טיפול בהודעה של אביאל בצ'אט הפרטי נשאר בפרטי; כל השאר (אוטומטי) הולך לקבוצה המתאימה
 const biz = require('./business-whatsapp')
+const guideRequests = require('./guide-requests') // 29.11.26 בקשות מדריך מאינסטגרם דרך wa.me
 const drafts = require('./drafts')
 const profiles = require('./profiles')
 const transcripts = require('./transcripts')
 const promisesMod = require('./promises')
 const api = require('./api')
 const { buildWeeklyScripts } = require('./weekly-scripts')
+const autoSend = require('./auto-send') // 29.11.26: הודעת סגירה = בלי טיוטה; מועמדות לשליחה לבד (מצב צל)
 const morning = require('./morning') // 29.11.26: הודעת בוקר אחת לכל קבוצה (08:30 א'–ו') + "פתוח להיום" בערב
 // היום (שעון ישראל) ההודעות הנפרדות של הבוקר מאוחדות? (בלי ilNow — מוגדר נמוך יותר בקובץ)
 const MORNING_MERGED = () => { try { return morning.merged(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' }).format(new Date()))) } catch (e) { return false } }
@@ -468,6 +470,7 @@ const ISR_TIME = (ts) => new Date(ts).toLocaleTimeString('he-IL', { timeZone: 'A
 // מנסח טיוטה, שומר אותה עם מספר, ושולח לאביאל התראה. מחזיר false אם המוח קבע שאין צורך לענות.
 async function alertWithDraft({ title, who, situation, extraRules = '', headline = '', allowTools = false, batchable = false, hold = false, noQuote = false }) {
   const name = biz.nameOf(who)
+  if (!headline && !hold && autoSend.isClosure(who.content)) { console.log('[draft] closure, no draft:', name, JSON.stringify(String(who.content).slice(0, 40))); return false } // 29.11.26 (אביאל: "נראה כאילו אתה לא קורא"): "סגור אחשלי" אחרי תשובה שלו — אין על מה לענות
   const heb = await profiles.hebrewFirstName(name).catch(() => '')
   const shown = /[\u0590-\u05FF]/.test(name) ? name : heb ? `${heb} (${name})` : name
   // ההקשר המלא: הסגנון של אביאל, התיק, ספר הכללים, תשובות קודמות במצבים דומים, תיקונים אחרונים, הלוח והשיחה
@@ -507,10 +510,11 @@ async function alertWithDraft({ title, who, situation, extraRules = '', headline
   const clmLine = clm.length ? '*לבדוק — טענה שלא מצאתי בנתונים:* ' + clm.map((x) => '"' + x.w.join('", "') + `" (נוסח ${x.i})`).join(' · ') : ''
   if (clm.length) console.log('[guard] claims', name, JSON.stringify(clm))
   if (unv.length) console.log('[guard] unverified', name, JSON.stringify(unv))
-  const quoteBlock = saidFull ? saidFull.split('\n').map((l) => '> ' + l).join('\n') : ''
+  if (parsed && autoSend.eligible({ risk: parsed.risk, clientText: saidFull, draft: parsed.draft, initiated: hold || noQuote || !String(who.content || '').trim(), flagged: unv.length + clm.length })) console.log('[auto-candidate]', name, '|', JSON.stringify(saidFull.slice(0, 80)), '→', JSON.stringify(parsed.draft)) // מצב צל: רק רושמים, לא שולחים
+  const quoteBlock = saidFull ? (saidFull.length > 220 ? saidFull.slice(0, 220) + '…' : saidFull).split('\n').slice(0, 3).map((l) => '> ' + l).join('\n') : '' // 29.11.26: ציטוט קצר — עד 3 שורות
   const head = headline ? `*${shown}* ${headline}` : `*${shown}* כתב${parsed && parsed.risk === 'low' ? ' (שגרתי)' : parsed ? ' (לבדוק)' : ''}:`
   const lines = parsed
-    ? [head, quoteBlock, '', parsed.alt ? '*1.*' : '*התשובה שאשלח:*', parsed.draft, ...(parsed.alt ? ['', '*2.*', parsed.alt] : []), ...(parsed.alt2 ? ['', '*3.*', parsed.alt2] : []), ...(unvLine ? ['', unvLine] : []), ...(clmLine ? [clmLine] : []), '', drafts.approvalHint(id, heb || name, !!parsed.alt, !!parsed.alt2)]
+    ? [head, quoteBlock, '', parsed.alt ? '*1.*' : '*התשובה שאשלח:*', parsed.draft, ...(parsed.alt ? ['', '*2.*', parsed.alt] : []), ...(unvLine ? ['', unvLine] : []), ...(clmLine ? [clmLine] : []), '', drafts.approvalHint(id, heb || name, !!parsed.alt, !!parsed.alt2)]
     : [head, quoteBlock, '', drafts.stripEmoji(answer)]
   if (id) { draftQueuePush(id, lines.join('\n'), config.owner, !hold && !!String(who.content || '').trim()); return id } // 22.11.26: מחזיר את מספר הטיוטה (הסבב השבועי מקפל לתוכה רק אם נוצרה) // 22.11.26: הכל בתור, אחת בכל פעם; לקוח שכתב — לפני טיוטות יזומות
   let sent; try { sent = await client.sendMessage(config.owner, toWhatsApp(lines.join('\n'))) } catch (e) { if (id) drafts.remove(id); throw e } // בלי התראה אין טיוטה (אחרת היא חוסמת את הלקוח 36 שעות)
@@ -705,6 +709,7 @@ async function promisesBlock() {
 // הטיוטה שהעוזרת הציעה אחרונה לאביאל — "כן"/"1"/"2" בלי שם חלים רק עליה
 let lastOfferedDraftId = null
 let AMBIG2 = null
+let OWN_WAIT = null // 29.11.26: אחרי *3* — ההודעה הבאה של אביאל נשלחת כמו שהיא
 let prevOfferedDraftId = null, lastOfferedAt = 0 // ההצעה הקודמת ומתי הגיעה החדשה — "כן" שנכתב לפני שההתראה החדשה הגיעה שייך לקודמת
 let AMBIG = null // 22.11.26: "יש כמה" שמחכה למספר
 const EDIT_MSGS = new Set() // הודעות "ערוך": ציטוט עליהן = טקסט לשליחה, אף פעם לא הוראת תיקון
@@ -1109,6 +1114,7 @@ async function draftQueueTick0() {
   if (typeof coachOps !== 'undefined' && coachOps.hasPending()) return // 22.11.26 (סקירה): פקודה מחכה ל-1 — לא מציגים טיוטה חדשה, כדי ש-1 יהיה חד-משמעי
   // 22.11.26 (ההודעה לעומר נדרסה כשנכתבה ישירות לקובץ התור): הוספה מבחוץ = קובץ בתיקיית queue-inbox; רק התהליך הזה כותב ל-draft-queue.json
   try { const dir = path.join(ROOT, 'queue-inbox'); if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) { const fp = path.join(dir, f); try { const x = JSON.parse(fs.readFileSync(fp, 'utf8')); fs.rmSync(fp); if (x && x.id && drafts.get(x.id)) draftQueuePush(x.id, x.text, x.to || config.owner, !!x.front, x.img, x.notBefore, x.keep) } catch (e) { console.error('[dq-inbox]', f, e.message); try { fs.renameSync(fp, fp + '.bad') } catch {} } } } catch (e) {}
+  if (typeof biz.bridgeConnected === 'function' && !biz.bridgeConnected()) return // 29.11.26: העסקי מנותק = לא רואים מה אביאל ענה → לא מציגים טיוטות (אחרת חוזרות על עצמן)
   const q = dqLoad(); if (q.cur && drafts.get(q.cur) && Date.now() - (q.curAt || 0) < 15 * 60e3) return // אביאל עוד לא טיפל בנוכחית
   // 29.11.26: אביאל טיפל בנוכחית (או עברו 15 דק׳) → קודם יוצא מה שחיכה בזמן שהיא הוצגה, בהודעה אחת. הטיוטה הבאה רק בסבב הבא (לא באותה שנייה)
   if (typeof HOLD !== 'undefined' && HOLD) { if (HOLD.size() && !HOLD.askBusy()) { const n = await HOLD.release((t) => { const m = toWhatsApp(t); HOLD_PASS.add(m); return client.sendMessage(routes.gidFor('coach') || config.owner, m) }); if (n) { console.log('[hold] released', n); return } } if (HOLD.blocked()) return }
@@ -1130,14 +1136,16 @@ async function draftQueueTick0() {
         const wroteRecently = last && last.is_from_me && ilDay(Date.parse(String(last.timestamp).replace(' ', 'T'))) === today && !d.clientText
         /* 26.11.26 (אביאל: "העוזרת שולחת לי הודעות שכבר דיברתי עם האנשים"): כתבת לו/ה מאז שהטיוטה נוצרה → נמחקת. כתבת היום → נמחקת (לא נדחית למחר) */
         const talkedSince = !d.clientText && !sentRecently && !wroteRecently && d.at && typeof biz.repliesSince === 'function' && !!(await biz.repliesSince(d.chat_jid, d.at).catch(() => ''))
+        if (d.clientText && !it.keep && d.at && typeof biz.repliesSince === 'function' && await biz.repliesSince(d.chat_jid, d.at).catch(() => '')) { drafts.remove(it.id); console.log('[draft] dropped before showing, Aviel already answered:', d.name); continue } // 29.11.26 (אביאל: "אם כבר עניתי לבנאדם — שתבין שעניתי")
         if (!d.clientText && !it.keep && (sentRecently || wroteRecently || talkedSince)) { /* תשובה ללקוח שכתב — לא נוגעים. keep = אביאל ביקש אותה במפורש */
           if (sentRecently && !it.postponed) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0); drafts.touch && drafts.touch(it.id); later.push({ ...it, postponed: true, notBefore: t.getTime() }); console.log('[dq] postponed to tomorrow:', d.name, it.id); continue } // טיוטה שנייה מהעוזרת באותו יום → למחר. דיברת איתו בעצמך → נמחקת
           drafts.remove(it.id); q.total = Math.max(0, q.total - 1); console.log('[dq] dropped (already messaged):', d.name, it.id); continue } }
       if (it.keep) drafts.touch && drafts.touch(it.id) /* מתוזמנת: 36 השעות נספרות מרגע ההצגה */
       if (!it.again) q.shown++
       const left = q.items.filter((x) => drafts.get(x.id) && !(x.notBefore && Date.now() < x.notBefore)).length
-      const edit = typeof drafts.editLine === 'function' ? await drafts.editLine(drafts.get(it.id), (j) => biz.phoneForChat(j)).catch(() => '') : '' // 29.11.26: קישור wa.me עם הנוסח — לערוך ולשלוח מהטלפון
-      const cap = toWhatsApp(it.text + (left ? `\n\n_(עוד ${left} בתור · *הבא* = לדלג לבינתיים)_` : '') + (edit ? '\n\n' + edit : '')) /* הקישור ארוך (עברית מקודדת) — בשורה האחרונה, כדי שהנוסח והאישור יישארו למעלה */
+      const edit = '' // 29.11.26 (אביאל: "שאני בקושי צריך לקרוא"): בלי קישור עריכה — *3* = תשובה משלך
+      const dd = drafts.get(it.id), body0 = String(it.text).replace(/\n\n\*3\.\*\n[\s\S]*?(?=\n\n)/, '').replace(/\n(?:להשיב על ההודעה:|\*כן [^*]*\* = שולחת|\*1\* או \*2\* שולחים|\*1\* שולחים)[^\n]*$/, (m0) => typeof drafts.approvalHint === 'function' ? '\n' + drafts.approvalHint(it.id, '', !!(dd && dd.alt)) : m0) // 29.11.26: טיוטות ישנות בתור — לפורמט החדש 1/2/3/4
+      const cap = toWhatsApp(body0 + (left ? `\n\n_(עוד ${left} בתור)_` : '')) /* הקישור ארוך (עברית מקודדת) — בשורה האחרונה, כדי שהנוסח והאישור יישארו למעלה */
       if (typeof HOLD_PASS !== 'undefined') HOLD_PASS.add(cap)
       const sent = it.img && fs.existsSync(it.img) ? await client.sendMessage(it.to || config.owner, MessageMedia.fromFilePath(it.img), { caption: cap }) : await client.sendMessage(it.to || config.owner, cap) // 22.11.26: סטורי הוכחה — התמונה עם הטיוטה
       if (typeof HOLD_PASS !== 'undefined') HOLD_PASS.delete(cap)
@@ -1940,6 +1948,23 @@ function onIncoming0(msg) {
       }
     }
 
+    // 29.11.26 בקשת מדריך מאינסטגרם (כפתור wa.me עם הודעה מוכנה, למשל "אני רוצה את רשימת החלבונים") → מדריך + שאלת פתיחה, ליד בלוח, עדכון לאביאל (guide-requests.js)
+    if (!msg.fromMe && config.owner && cid !== config.owner && msg.type === 'chat') {
+      const g = guideRequests.claim(cid, text)
+      if (g) {
+        queue = queue.then(async () => {
+          await client.sendMessage(cid, g.reply)
+          const name = (msg._data && msg._data.notifyName) || ''
+          let phone = cid.endsWith('@c.us') ? cid.replace(/@.*/, '') : ''
+          if (!phone) phone = await biz.phoneForChat(cid).catch(() => '') || ''
+          try { advisor.registerLead({ phone, name, source: g.source }) } catch (e) { console.error('[guide-request-lead]', e.message) }
+          console.log('[guide-request] sent', g.key, phone || cid)
+          await client.sendMessage(config.owner, toWhatsApp(`ליד חדש מ${g.label}: ${name || 'בלי שם'}${phone ? ' (0' + String(phone).slice(3) + ')' : ''}. שלחתי לו את המדריך ושאלתי מה המטרה שלו. כשהוא עונה, תקבל טיוטה כרגיל.`))
+        }).catch((e) => console.error('[guide-request]', e.message))
+        return
+      }
+    }
+
     // הודעה קולית ממתאמן/ליד (לא מערוץ אביאל) → תמלול בשקט, כדי שהטיוטה תדע מה הוא שאל
     if ((msg.type === 'ptt' || msg.type === 'audio') && !msg.fromMe && config.owner && cid !== config.owner) {
       queue = queue.then(async () => {
@@ -2140,6 +2165,8 @@ function onIncoming0(msg) {
       if (bloodGate.isMissingCmd(text)) { queue = queue.then(() => bloodGate.missing()).catch((e) => console.error('[blood-gate]', e)); return } }
     { const mq0 = msg.hasQuotedMsg && config.owner && cid === config.owner && mealRelay.qidByStanza(msg._data && msg._data.quotedStanzaID) // 18.11.26: "כן"/תיקון על הודעת ארוחה — לפני הטיוטות
       if (mq0) { queue = queue.then(() => mealRelay.fix(mq0, text)).catch((e) => { console.error('[meal-fix]', e); client.sendMessage(config.owner, toWhatsApp('התיקון לארוחה לא עבר: ' + String(e.message || e).slice(0, 120))).catch(() => {}) }); return } }
+    if (config.owner && cid === config.owner && OWN_WAIT && Date.now() - OWN_WAIT.at < 20 * 60e3 && drafts.get(OWN_WAIT.id) && !msg.hasQuotedMsg && String(text || '').trim() && !drafts.parseCommand(text)) { // 29.11.26: התשובה שלו אחרי *3*
+      const ownId = OWN_WAIT.id; OWN_WAIT = null; queue = queue.then(() => handleDraftCommand(msg, { type: 'send', ref: String(ownId), force: false, override: String(text).replace(/\u200b/g, '').trim() })).catch((e) => console.error('[draft-own]', e)); return }
     if (config.owner && cid === config.owner && /^סבב הודעות$/.test(String(text || '').trim())) { msg.reply(toWhatsApp('מכין. עובר על כל המתאמנים הפעילים, ומי שיש סיבה עניינית לכתוב לו נכנס לתור, אחד אחד.')).catch(() => {}); careRun('roundAll', 'round')(); return } // 26.11.26
     if (config.owner && cid === config.owner && stopCmdMatch(msg, text)) { queue = queue.then(() => stopCommand(msg, text)).catch((e) => console.error('[stops-cmd]', e)); return } // 26.11.26
     // 23.11.26: תשובה במספרים להמלצות מניתוח תמונות (בציטוט, או כשזו ההודעה האחרונה שהוצגה)
@@ -2152,7 +2179,7 @@ function onIncoming0(msg) {
     if (draftCmd && draftCmd.type === 'pick' && AMBIG && Date.now() - AMBIG.at < 15 * 60e3 && AMBIG.ids.includes(Number(draftCmd.ref))) { draftCmd = { ...AMBIG.cmd, ref: draftCmd.ref }; AMBIG = null }
     if (draftCmd && draftCmd.type === 'pick') { // רק מספר טיוטה: מציגים אותה ושואלים איזה נוסח
       const it = drafts.get(Number(draftCmd.ref))
-      if (it) { offerDraft(Number(draftCmd.ref)); client.sendMessage(config.owner, toWhatsApp(`#${draftCmd.ref} זו ${it.name}. איזה נוסח? ${it.alt ? '*1*, *2*' + (it.alt2 ? ' או *3*' : '') : '*כן* שולח'} · *לא* מבטל`)).catch(() => {}); return }
+      if (it) { offerDraft(Number(draftCmd.ref)); client.sendMessage(config.owner, toWhatsApp(`#${draftCmd.ref} זו ${it.name}. איזה נוסח? ${it.alt ? '*1* או *2*' : '*1* שולח'} · *3* משלך · *4* הבא`)).catch(() => {}); return }
       draftCmd = null
     }
     // "כן"/"1"/"2" בלי שם ובלי ציטוט — רק אם הדבר האחרון שהעוזרת הציעה היא טיוטה שעדיין ממתינה; אחרת זו שיחה רגילה
@@ -2445,9 +2472,10 @@ async function handleDraftCommand(msg, cmd) {
   if (it.yesNo && cmd.type === 'send' && !cmd.override && (cmd.option || 1) >= 2) cmd = { ...cmd, type: 'cancel' } // 29.11.26: שאלה "*1* כן · *2* לא" (הודעה שלא נקראה) — 2 = לא שולחים, אף פעם לא נוסח 2
 
   if (cmd.type === 'cancel') {
-    drafts.remove(id); bump('cancelled')
-    return say(`בוטל. לא שלחתי כלום ל${it.name}.`)
+    drafts.remove(id); bump('cancelled'); if (OWN_WAIT && OWN_WAIT.id === id) OWN_WAIT = null; setTimeout(draftQueueTick, 1500) // 29.11.26: ישר לבאה
+    return say(cmd.skip ? `דילגתי, לא נשלח כלום ל${it.alias || String(it.name).split(' ')[0]}.` : `בוטל. לא שלחתי כלום ל${it.name}.`)
   }
+  if (cmd.type === 'own') { OWN_WAIT = { id, at: Date.now() }; return say(`מה לשלוח ל${it.alias || String(it.name).split(' ')[0]}? כותבים כאן, וזה יוצא בדיוק כמו שכתבת.`) }
   if (cmd.type === 'edit') { // 22.11.26: הנוסח לבד, בלי סימון בוט, כדי להעתיק/לערוך ולהשיב בציטוט
     const opt = cmd.option || 1, body = drafts.stripEmoji([it.text, it.alt, it.alt2][opt - 1] || it.text)
     const dest = (msg && msg._routeGid) || routes.gidFor('coach') || config.owner
@@ -2771,7 +2799,7 @@ client.on('ready', () => setTimeout(() => { const f = path.join(ROOT, 'requeue-a
   const L = ids.map((i) => [i, drafts.get(i)]).filter(([, it]) => it)
   for (const [i, it] of L.filter(([, x]) => x.clientText).concat(L.filter(([, x]) => !x.clientText))) {
     const n = it.alias || String(it.name).split(' ')[0], said = it.clientText ? it.clientText.split('\n').map((l) => '> ' + l).join('\n') + '\n\n' : ''
-    const body = it.alt ? `*1.*\n${it.text}\n\n*2.*\n${it.alt}` + (it.alt2 ? `\n\n*3.*\n${it.alt2}` : '') : it.text
+    const body = it.alt ? `*1.*\n${it.text}\n\n*2.*\n${it.alt}` : it.text
     draftQueuePush(i, `*${it.name}*${it.clientText ? ' כתב/ה:' : ''} (#${i})\n${said}${body}\n\n${drafts.approvalHint(i, n, !!it.alt, !!it.alt2)}`)
   }
   console.log('[dq] requeued', L.length) }, 120 * 1000))
