@@ -731,6 +731,17 @@ async function bridgeOk() {
 }
 
 // טיוטה שאביאל כבר ענה עליה בעצמו (טקסט/קולי/תמונה) — למחוק בשקט וללמוד מהתשובה שלו
+// 29.11.26: טיוטה שהוצגה ולא טופלה 24 שעות — מתיישנת ונמחקת (אחרת היא חוסמת את האדם: הסבב מדלג על מי שיש לו טיוטה פתוחה).
+// לא נוגעים ב-keep (אביאל ביקש) ובמתוזמנות שעוד לא הגיע זמנן. מי שעדיין מחכה לתשובה — מופיע ב"פתוח להיום" בערב
+function expireStaleDrafts(now = Date.now()) {
+  let q = {}; try { q = dqLoad() } catch {}
+  const sched = new Set((q.items || []).filter((x) => x.keep || (x.notBefore && now < x.notBefore + 24 * 3600e3)).map((x) => x.id)); let n = 0
+  for (const id of drafts.pendingIds()) { const it = drafts.get(id); if (!it || it.keep || sched.has(Number(id)) || Number(id) === q.cur) continue
+    const at = Date.parse(it.at || ''); if (!at || now - at < 24 * 3600e3) continue
+    drafts.remove(id); n++; console.log('[draft] expired after 24h:', it.name, '#' + id) }
+  return n
+}
+setInterval(() => { try { expireStaleDrafts() } catch (e) { console.error('[draft-expire]', e.message) } }, 30 * 60e3)
 async function dropAnsweredDrafts() {
   for (const id of drafts.pendingIds()) {
     const it = drafts.get(id)
