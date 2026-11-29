@@ -283,12 +283,16 @@ function unverifiedClaims(text, src) { const s0 = String(src || ''); return [...
 // 29.11.26 (אביאל: "אם אני רוצה לערוך הודעה בוואטסאפ שלך זה לא עובד טוב"): שורה אחת בכל טיוטה עם קישור wa.me —
 // לחיצה פותחת את הצ'אט עם המתאמן והנוסח כבר כתוב, עורכים ושולחים. dropAnsweredDrafts מוחק את הטיוטה כשרואה שענה בעצמו
 const waPhone = (raw) => { let d = String(raw || '').replace(/\D/g, ''); if (d.startsWith('972')) return d.length >= 11 && d.length <= 13 ? d : ''; if (d.startsWith('0')) { d = d.slice(1); return /^5\d{8}$/.test(d) ? '972' + d : '' } if (/^5\d{8}$/.test(d)) return '972' + d; return d.length >= 10 && d.length <= 15 ? d : '' }
-function editLink(phone, text) { const p = waPhone(phone), t = stripEmoji(text); return p && t ? `https://wa.me/${p}?text=${encodeURIComponent(t)}` : '' }
+/* 29.11.26 (אביאל: "הודעה עצומה, תצמצם גם את הקישור"): עברית נשארת כאותיות (וואטסאפ מזהה קישור עם עברית), מקודדים רק רווחים, שורות וסימנים שוברים. פי ~4 קצר יותר. אות אחרונה שהיא סימן פיסוק מקודדת, כדי שלא תיחתך מהקישור */
+function editLink(phone, text) { const p = waPhone(phone), t = stripEmoji(text); if (!(p && t)) return ''
+  let q = encodeURIComponent(t).replace(/(%D7%[89AB][0-9A-F])+/gi, (m) => decodeURIComponent(m)).replace(/%2C/gi, ',').replace(/%3A/gi, ':')
+  q = q.replace(/[.,:!?'"\u05f3\u05f4)]+$/, (m) => m.split('').map((ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('')).replace(/%5([0-9A-F]{3})/gi, (m) => encodeURIComponent(String.fromCharCode(parseInt(m.slice(1), 16))))
+  return `https://wa.me/${p}?text=${q}` }
 async function editLine(d, phoneForChat) {
   if (!d || !d.text) return ''
   let ph = waPhone(d.phone) ? d.phone : ''
   if (!ph && d.chat_jid && /@s\.whatsapp\.net$/.test(d.chat_jid)) ph = d.chat_jid.split('@')[0]
   if (!ph && d.chat_jid && /@lid$/.test(d.chat_jid) && phoneForChat) ph = await Promise.resolve(phoneForChat(d.chat_jid)).catch(() => '') // רק צ'אט lid — הטלפון ממפת הגשר
-  const u = editLink(ph, d.text); return u ? 'לערוך ולשלוח בעצמך: ' + u : ''
+  const u = editLink(ph, d.text); return u ? 'לערוך: ' + u : ''
 }
 module.exports = { editLink, editLine, waPhone, unverifiedClaims, sentFor, setField, unverifiedTimes, unverifiedNumbers, numbersIn, touch, pendingForPerson, variablePrompt, stableSystem, revokeSent, findSent, recentSent, STYLE, DATA_FENCE, updateText, setBatch, batchedIds, clearBatch, parseCommands, QUALITY_CHECK, latestId, pendingForChat, resolveRef, buildPrompt, DATA_FENCE, STYLE, DRAFT_FORMAT, stripEmoji, splitBrainDraft, add, setAlertMsgId, get, findByAlert, remove, pendingIds, sendToClient, parseCommand, approvalHint }
