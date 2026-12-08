@@ -2425,8 +2425,8 @@ async function handleMediaBatch(b) {
       (caps.length ? '' : '') + ' הקבצים נמחקים אחרי התשובה.'
     let slowT = setTimeout(() => { slowT = null; b.first.reply(toWhatsApp('על זה. אעדכן כשמוכן.')).catch(() => {}) }, 75 * 1000)
     let answer; try { answer = await askBrainFull(prompt + (await sendStateBlock())) } finally { if (slowT) clearTimeout(slowT) }
-    const { text: t0, notes } = await runActions(answer); const { text: t1, polls } = splitPolls(t0), { text: t, files } = splitFiles(t1)
-    const reply = [t, notes.join('\n')].filter(Boolean).join('\n\n'); if (reply) await b.first.reply(toWhatsApp(reply)); await sendBrainFiles(files); await sendBrainPolls(polls)
+    const { text: t0, notes } = await runActions(answer); const { text: t1, polls } = splitPolls(t0), { text: t, files: outFiles } = splitFiles(t1)
+    const reply = [t, notes.join('\n')].filter(Boolean).join('\n\n'); if (reply) await b.first.reply(toWhatsApp(reply)); await sendBrainFiles(outFiles); await sendBrainPolls(polls)
   } catch (e) {
     console.error('[media]', e)
     await b.first.reply(toWhatsApp(isLimitError(e) ? 'נגמרה לי המכסה להיום, שלח לי שוב אחרי שהיא מתאפסת.' : 'לא הצלחתי לקרוא את מה ששלחת. נסה לשלוח שוב.')).catch(() => {})
